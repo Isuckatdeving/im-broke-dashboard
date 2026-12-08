@@ -1,5 +1,7 @@
 # 💳 FinPulse — Personal Finance & Overdraft Guard
 
+**🌐 Live App:** [https://isuckatdeving.github.io/im-broke-dashboard/](https://isuckatdeving.github.io/im-broke-dashboard/)
+
 A single-file, local-first, mobile-friendly personal finance dashboard for categorizing expenses, tracking recurring bills, forecasting cash flow up to 12 months out, and preventing overdrafts — powered by **IndexedDB (Dexie.js)**, **Chart.js**, and **Google Gemini AI**.
 
 ---
@@ -17,7 +19,7 @@ Unlike subscription budgeting apps that require linking your bank credentials th
 ## 🚀 Quick Start
 
 1. **Open the Dashboard:**
-   * Double-click [index.html](index.html) to open it in any modern browser (Chrome, Edge, Safari, Firefox) — no Node.js, Python, or build step required.
+   * Launch the live app at **[https://isuckatdeving.github.io/im-broke-dashboard/](https://isuckatdeving.github.io/im-broke-dashboard/)** (or double-click [index.html](index.html) locally in any modern browser — no Node.js, Python, or build step required).
 2. **Import Your Bank CSV:**
    * Drag and drop your bank CSV export (e.g., `ExportedTransactions.csv`) onto the landing zone, or click **Import CSV** in the top bar.
    * **Safe Incremental Imports:** Every row is deduplicated by `Transaction ID`. You can freely upload older history or newer monthly statements later — FinPulse merges them automatically, recalculates your balance timeline, and preserves your recurring bills and manual edits.
@@ -31,14 +33,14 @@ Unlike subscription budgeting apps that require linking your bank credentials th
 
 ## 📱 Install as an App on Your Phone
 
-FinPulse is fully responsive with a native-style 5-tab mobile bottom navigation bar and `viewport-fit=cover` safe-area support. If you host [index.html](index.html) on a static host (such as GitHub Pages, Netlify, or Cloudflare Pages), you can add it straight to your Home Screen so it launches **full-screen like a native app**:
+You can install FinPulse straight to your Home Screen so it launches **full-screen with its own FinPulse app icon** — no app store required:
 
 - **Android (Chrome):**
-  1. Open your hosted FinPulse URL in **Chrome**.
+  1. Open [https://isuckatdeving.github.io/im-broke-dashboard/](https://isuckatdeving.github.io/im-broke-dashboard/) in **Chrome**.
   2. Tap the **`⋮`** menu in the top-right corner.
   3. Tap **Add to Home screen** (or **Install app**) → **Add**.
 - **iPhone / iPad (Safari):**
-  1. Open your hosted FinPulse URL in **Safari**.
+  1. Open [https://isuckatdeving.github.io/im-broke-dashboard/](https://isuckatdeving.github.io/im-broke-dashboard/) in **Safari**.
   2. Tap the **Share** button (square with an up arrow).
   3. Scroll down and tap **Add to Home Screen** → **Add**.
 
@@ -94,8 +96,8 @@ The **AI Assistant** tab lets you ask plain-English questions about your finance
 - **Resilient Client:** Includes automatic retry on temporary `503`/`429` high-demand spikes, live step-by-step progress with an elapsed timer, and fast low-latency thinking configuration for Gemini 3.x models.
 
 ### 🎨 UI & Mobile Experience
-- **Dark Mode Default + Light Mode Toggle:** Refined fintech UI with tabular currency alignment and persistent theme preference.
-- **Desktop Sidebar & Mobile Bottom Navigation:** Automatically switches from a full desktop sidebar to a touch-friendly 5-tab mobile bottom bar with live overdraft badges and horizontally swipeable AI quick-prompt pills.
+- **Dark Mode Default + Light Mode Toggle:** Refined fintech UI with tabular currency alignment, live-synced mobile status bar `theme-color`, and persistent theme preference.
+- **Mobile & Standalone App Optimized (iPhone & Android):** Automatically switches from a desktop sidebar to a touch-friendly 5-tab mobile bottom navigation bar with live overdraft badges, horizontally swipeable AI quick-prompt pills, top/bottom safe-area viewport insets, dynamic PNG app icons (`180×180`, `192×192`, `512×512`), and an inline Web App Manifest (`display: standalone`) for full-screen Home Screen installation.
 
 ---
 

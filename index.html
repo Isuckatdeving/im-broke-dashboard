@@ -3,10 +3,97 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FinPulse" />
+  <meta name="application-name" content="FinPulse" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="theme-color" content="#080C15" />
+  <meta id="theme-color-meta" name="theme-color" content="#080C15" />
   <title>FinPulse — Personal Finance & Overdraft Guard</title>
+
+  <!-- Inline SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%236366F1'/%3E%3Cstop offset='100%25' stop-color='%237C3AED'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Cpath d='M12 34h10l6-16 8 32 6-16h10' fill='none' stroke='%23FFFFFF' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+
+  <!-- Dynamic PNG App Icons (iOS Apple Touch Icon) & Inline PWA Web App Manifest (Android Chrome) -->
+  <script>
+    (function setupPWAInstallHeaders() {
+      function makeAppIconPNG(size) {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+
+        // Indigo-to-Violet gradient background (full-bleed so iOS & Android mask cleanly)
+        const grad = ctx.createLinearGradient(0, 0, size, size);
+        grad.addColorStop(0, '#6366F1');
+        grad.addColorStop(1, '#7C3AED');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+
+        // Subtle inner glow ring
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = size * 0.03;
+        ctx.beginPath();
+        ctx.arc(size / 2, size / 2, size * 0.42, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp FinPulse pulse/activity waveform
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = size * 0.08;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(size * 0.18, size * 0.53);
+        ctx.lineTo(size * 0.34, size * 0.53);
+        ctx.lineTo(size * 0.43, size * 0.28);
+        ctx.lineTo(size * 0.57, size * 0.75);
+        ctx.lineTo(size * 0.66, size * 0.53);
+        ctx.lineTo(size * 0.82, size * 0.53);
+        ctx.stroke();
+
+        return c.toDataURL('image/png');
+      }
+
+      try {
+        const icon180 = makeAppIconPNG(180);
+        const icon192 = makeAppIconPNG(192);
+        const icon512 = makeAppIconPNG(512);
+
+        // iPhone / iPad Home Screen PNG icon
+        const appleIcon = document.createElement('link');
+        appleIcon.rel = 'apple-touch-icon';
+        appleIcon.sizes = '180x180';
+        appleIcon.href = icon180;
+        document.head.appendChild(appleIcon);
+
+        // Android / Chrome Web App Manifest (standalone full-screen install)
+        const startUrl = window.location.protocol === 'file:'
+          ? './index.html'
+          : window.location.href.split('#')[0];
+        const manifest = {
+          name: 'FinPulse — Personal Finance & Overdraft Guard',
+          short_name: 'FinPulse',
+          description: 'Local-first personal finance dashboard, recurring bill tracker, cash flow forecast, and Gemini AI assistant.',
+          start_url: startUrl,
+          display: 'standalone',
+          orientation: 'portrait-primary',
+          background_color: '#080C15',
+          theme_color: '#080C15',
+          icons: [
+            { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+            { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
+          ]
+        };
+
+        const manifestLink = document.createElement('link');
+        manifestLink.rel = 'manifest';
+        manifestLink.href = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' }));
+        document.head.appendChild(manifestLink);
+      } catch (e) {
+        // Non-fatal if canvas is unavailable
+      }
+    })();
+  </script>
 
   <!-- Google Fonts: Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -161,6 +248,14 @@
         <i data-lucide="settings" class="w-4 h-4"></i>
         <span>Settings & AI Key</span>
       </button>
+
+      <a href="https://github.com/Isuckatdeving/im-broke-dashboard" target="_blank" rel="noopener noreferrer" class="w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-800 dark:hover:text-slate-200 transition-colors">
+        <span class="flex items-center gap-3">
+          <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+          <span>GitHub Repo</span>
+        </span>
+        <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-60"></i>
+      </a>
     </div>
   </aside>
 
@@ -168,7 +263,7 @@
   <div class="flex-1 flex flex-col h-[100dvh] min-w-0 overflow-hidden">
 
     <!-- TOP BAR -->
-    <header class="h-14 md:h-16 shrink-0 bg-white/85 dark:bg-slate-925/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 px-3.5 sm:px-6 flex items-center justify-between gap-2 z-10">
+    <header class="min-h-14 md:min-h-16 pt-[env(safe-area-inset-top)] shrink-0 bg-white/85 dark:bg-slate-925/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 px-3.5 sm:px-6 flex items-center justify-between gap-2 z-10">
       <div class="flex items-center gap-2.5 sm:gap-4 min-w-0">
         <div class="md:hidden w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shrink-0 shadow shadow-indigo-500/20">
           <i data-lucide="activity" class="w-4 h-4 text-white"></i>
@@ -204,6 +299,11 @@
           <span class="sm:hidden">CSV</span>
           <input type="file" id="csv-file-input" accept=".csv" class="hidden" onchange="handleCSVUpload(event)" />
         </label>
+
+        <!-- GitHub Repo Link -->
+        <a href="https://github.com/Isuckatdeving/im-broke-dashboard" target="_blank" rel="noopener noreferrer" class="p-1.5 sm:p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" title="View GitHub Repository">
+          <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+        </a>
 
         <!-- Theme Toggle -->
         <button onclick="toggleTheme()" class="p-1.5 sm:p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors" title="Toggle Dark/Light Mode">
@@ -1012,6 +1112,8 @@
       } else {
         html.classList.remove('dark');
       }
+      const themeMeta = document.getElementById('theme-color-meta');
+      if (themeMeta) themeMeta.setAttribute('content', theme === 'dark' ? '#080C15' : '#F8FAFC');
       const icon = document.getElementById('theme-icon');
       if (icon) {
         icon.setAttribute('data-lucide', theme === 'dark' ? 'sun' : 'moon');
