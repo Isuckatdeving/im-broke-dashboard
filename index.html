@@ -952,6 +952,13 @@
           </div>
           <div class="grid grid-cols-2 gap-3">
             <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-slate-500 dark:text-slate-400 font-medium">Anchor / Next Payday</label>
+                <button type="button" onclick="document.getElementById('set-pay-anchor').value=''" class="text-[10px] text-indigo-400 hover:text-indigo-300 font-medium">Auto</button>
+              </div>
+              <input type="date" id="set-pay-anchor" class="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" title="Optional: pick any real or upcoming payday to lock the schedule weekday" />
+            </div>
+            <div>
               <label class="block text-slate-500 dark:text-slate-400 mb-1 font-medium">Forecast Horizon</label>
               <select id="set-forecast-days" class="w-full px-3 py-2 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
                 <option value="21">21 Days</option>
@@ -963,13 +970,11 @@
                 <option value="365">12 Months (365 days)</option>
               </select>
             </div>
-            <div class="flex items-end">
-              <label class="flex items-center gap-2 p-2.5 w-full rounded-lg bg-slate-100 dark:bg-slate-850 cursor-pointer">
-                <input type="checkbox" id="set-include-base-burn" class="w-4 h-4 rounded accent-indigo-500" />
-                <span class="font-medium">Include Daily Variable Spend</span>
-              </label>
-            </div>
           </div>
+          <label class="flex items-center gap-2 p-2.5 w-full rounded-lg bg-slate-100 dark:bg-slate-850 cursor-pointer">
+            <input type="checkbox" id="set-include-base-burn" class="w-4 h-4 rounded accent-indigo-500" />
+            <span class="font-medium">Include Daily Variable Spend</span>
+          </label>
           <p id="set-pay-detected-note" class="text-[11px] text-slate-500 dark:text-slate-400">Leave blank to auto-detect from your Paychecks/Salary transactions.</p>
         </div>
 
@@ -1143,9 +1148,12 @@
 
         <!-- Category Checklist -->
         <div class="space-y-2">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-semibold text-slate-700 dark:text-slate-200">Categories Counted as Discretionary</span>
-            <button type="button" onclick="resetDiscretionaryDefaults()" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium">Reset Defaults</button>
+            <div class="flex items-center gap-3">
+              <button type="button" onclick="excludeRecurringBillsFromDiscretionary()" class="text-[11px] text-amber-500 hover:text-amber-400 font-medium" title="Uncheck every category tracked in your Recurring Bills">Exclude Bills</button>
+              <button type="button" onclick="resetDiscretionaryDefaults()" class="text-[11px] text-indigo-400 hover:text-indigo-300 font-medium">Reset Defaults</button>
+            </div>
           </div>
           <div id="disc-cat-checklist" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5"></div>
         </div>
@@ -1290,11 +1298,28 @@
     });
 
     const DEFAULT_DISCRETIONARY_EXCLUDED = [
-      'Mortgages', 'Education', 'Utilities', 'Telephone Services', 'Taxes',
+      'Mortgages', 'Rent', 'Auto Loan', 'Auto Loans', 'Loans', 'Insurance',
+      'Education', 'Utilities', 'Telephone Services', 'Taxes',
       'Healthcare & Pharmacy', 'Groceries', 'Gasoline/Fuel',
       'Credit Card Payments', 'Transfers', 'Service Charges & Fees',
       'Paychecks/Salary', 'Deposits', 'Other Income'
     ];
+
+    function isDefaultDiscretionaryExcluded(cat) {
+      if (!cat) return false;
+      if (DEFAULT_DISCRETIONARY_EXCLUDED.includes(cat)) return true;
+      const lower = cat.toLowerCase();
+      return lower.includes('loan') || lower.includes('mortgage') || lower.includes('insurance') || lower === 'rent';
+    }
+
+    let hasCustomDiscretionaryExcluded = false;
+
+    function isCategoryExcludedFromDiscretionary(cat, excludedSet) {
+      const set = excludedSet || new Set(Array.isArray(appSettings.discretionaryExcluded) ? appSettings.discretionaryExcluded : DEFAULT_DISCRETIONARY_EXCLUDED);
+      if (set.has(cat)) return true;
+      if (!hasCustomDiscretionaryExcluded && isDefaultDiscretionaryExcluded(cat)) return true;
+      return false;
+    }
 
     const DEFAULT_GEMINI_MODEL = 'gemini-3.1-flash-lite';
     const MODAL_IDS = ['tx-modal', 'settings-modal', 'bills-modal', 'disc-modal', 'rules-modal'];
@@ -1304,6 +1329,7 @@
     let recurringBills = [];
     let autoRules = [];
     let hiddenBillCategories = new Set();
+    let pinnedBillCategories = new Set();
     let catChartMode = 'all';       // 'all' | 'disc'
     let catDateRange = 'global';    // 'global' | '7d' | '30d' | 'month' | 'custom'
     let catSelectedMonth = '';      // 'YYYY-MM'
@@ -1312,6 +1338,7 @@
       bufferAmount: 200,
       payFreqDays: 14,
       payAmountOverride: '',
+      payAnchorDate: '',
       forecastDays: 90,
       forecastViewMode: 'both',
       includeBaseBurn: true,
@@ -1351,6 +1378,7 @@
     let charts = { balance: null, category: null, monthly: null, paycycle: null };
     let balanceChartTouchCleanup = null;
     let balanceChartSpotlightCleanup = null;
+    let balanceChartClearPins = null;
     let balanceChartLastTouchTs = 0;
 
     const CHART_COLORS = [
@@ -1406,6 +1434,9 @@
           } else if (catDrawerState.open) {
             closeCategoryDrawer();
           } else {
+            if (pinnedBillCategories.size > 0 && typeof balanceChartClearPins === 'function') {
+              balanceChartClearPins();
+            }
             clearBalanceChartSelection();
           }
         }
@@ -1414,7 +1445,9 @@
 
     async function loadSettings() {
       const rows = await db.settings.toArray();
+      hasCustomDiscretionaryExcluded = false;
       for (const r of rows) {
+        if (r.key === 'discretionaryExcluded') hasCustomDiscretionaryExcluded = true;
         if (r.key in appSettings) appSettings[r.key] = r.value;
       }
       // Migrate deprecated model IDs if saved in IndexedDB
@@ -1897,8 +1930,12 @@
     }
 
     function toggleBillCategoryFilter(cat) {
-      if (hiddenBillCategories.has(cat)) hiddenBillCategories.delete(cat);
-      else hiddenBillCategories.add(cat);
+      if (hiddenBillCategories.has(cat)) {
+        hiddenBillCategories.delete(cat);
+      } else {
+        hiddenBillCategories.add(cat);
+        pinnedBillCategories.delete(cat);
+      }
       renderOverview();
     }
 
@@ -1979,16 +2016,27 @@
       const isExcludedDeposit = (hay) =>
         hay.includes('overdraft') || hay.includes('transfer') || hay.includes('refund') || hay.includes('reimb');
 
+      // Tier 1: Explicit Paychecks/Salary category is authoritative when present
+      // (so manually recategorizing a deposit to "Deposits" excludes it even if raw bank text mentions payroll)
       let paychecks = allTransactions.filter(t => {
         if (t.amount <= 0) return false;
         const cat = (t.category || '').toLowerCase();
+        if (!(cat.includes('paycheck') || cat.includes('salary'))) return false;
         const hay = `${t.description || ''} ${t.extendedDescription || ''} ${t.memo || ''}`.toLowerCase();
-        if (isExcludedDeposit(hay)) return false;
-        if (cat.includes('paycheck') || cat.includes('salary')) return true;
-        return t.amount >= 200 && (hay.includes('paycheck') || hay.includes('payroll') || hay.includes('salary'));
+        return !isExcludedDeposit(hay);
       });
 
-      // Fallback for banks that categorize paychecks under generic "Deposits"/"Income" with Direct Deposit labels
+      // Tier 2: Keyword fallback when no transactions are categorized as Paychecks/Salary
+      if (paychecks.length === 0) {
+        paychecks = allTransactions.filter(t => {
+          if (t.amount < 200) return false;
+          const hay = `${t.description || ''} ${t.extendedDescription || ''} ${t.memo || ''}`.toLowerCase();
+          if (isExcludedDeposit(hay)) return false;
+          return hay.includes('paycheck') || hay.includes('payroll') || hay.includes('salary');
+        });
+      }
+
+      // Tier 3: Generic Direct Deposit fallback for banks that put paychecks under "Deposits"/"Income"
       if (paychecks.length === 0) {
         paychecks = allTransactions.filter(t => {
           if (t.amount < 200) return false;
@@ -2007,23 +2055,75 @@
         });
       }
 
+      const freq = Number(appSettings.payFreqDays) || 14;
       let avgPay = 0;
       let lastPayDate = null;
+      let lastRegularPayDate = null;
+      let anchorPayDate = null;
+
       if (paychecks.length > 0) {
         avgPay = paychecks.reduce((s, t) => s + t.amount, 0) / paychecks.length;
         lastPayDate = paychecks[0].postingDate;
+        lastRegularPayDate = lastPayDate;
+        anchorPayDate = lastPayDate;
+
+        // For weekly/bi-weekly schedules, anchor to the dominant recurring weekday phase
+        // so one holiday posting delay or off-day deposit never shifts the entire forecast
+        if ((freq === 7 || freq === 14) && paychecks.length >= 2) {
+          const sortedAmts = paychecks.map(t => t.amount).sort((a, b) => a - b);
+          const medianAmt = sortedAmts[Math.floor(sortedAmts.length / 2)] || 0;
+          const regularPays = paychecks.filter(t => t.amount >= medianAmt * 0.5);
+          const pool = regularPays.length >= 2 ? regularPays : paychecks;
+          lastRegularPayDate = pool[0].postingDate;
+
+          const phaseStats = new Map();
+          for (const t of pool) {
+            const [y, m, d] = String(t.postingDate || '').split('-').map(Number);
+            if (!y || !m || !d) continue;
+            const utcDay = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+            const phase = ((utcDay % freq) + freq) % freq;
+            const prev = phaseStats.get(phase);
+            if (!prev) {
+              phaseStats.set(phase, { count: 1, latestISO: t.postingDate });
+            } else {
+              prev.count += 1;
+              if (t.postingDate > prev.latestISO) prev.latestISO = t.postingDate;
+            }
+          }
+
+          let best = null;
+          for (const stat of phaseStats.values()) {
+            if (!best || stat.count > best.count || (stat.count === best.count && stat.latestISO > best.latestISO)) {
+              best = stat;
+            }
+          }
+          if (best) anchorPayDate = best.latestISO;
+        }
       }
 
-      const freq = Number(appSettings.payFreqDays) || 14;
       const expectedPay = appSettings.payAmountOverride ? parseFloat(appSettings.payAmountOverride) : avgPay;
 
       const latestTxISO = allTransactions.length ? allTransactions[0].postingDate : toLocalISO(new Date());
       const latestTxDate = parseLocalDate(latestTxISO);
       let nextPayDate = new Date(latestTxDate);
-      if (lastPayDate) {
-        nextPayDate = parseLocalDate(lastPayDate);
+      const customAnchor = (appSettings.payAnchorDate || '').trim();
+
+      if (/^\d{4}-\d{2}-\d{2}$/.test(customAnchor)) {
+        nextPayDate = parseLocalDate(customAnchor);
         while (nextPayDate <= latestTxDate) {
           nextPayDate.setDate(nextPayDate.getDate() + freq);
+        }
+      } else if (anchorPayDate) {
+        nextPayDate = parseLocalDate(anchorPayDate);
+        while (nextPayDate <= latestTxDate) {
+          nextPayDate.setDate(nextPayDate.getDate() + freq);
+        }
+        // If a regular paycheck just arrived early (e.g. Friday before a Monday holiday), skip duplicating that cycle
+        if (lastRegularPayDate && (freq === 7 || freq === 14)) {
+          const gapFromLast = diffDays(lastRegularPayDate, toLocalISO(nextPayDate));
+          if (gapFromLast > 0 && gapFromLast <= Math.min(4, Math.floor(freq / 3))) {
+            nextPayDate.setDate(nextPayDate.getDate() + freq);
+          }
         }
       } else {
         nextPayDate.setDate(nextPayDate.getDate() + freq);
@@ -2036,6 +2136,7 @@
         avgPay,
         expectedPay,
         lastPayDate,
+        anchorPayDate: customAnchor || anchorPayDate,
         nextPayDateISO,
         daysUntilPayday,
         freq
@@ -2575,6 +2676,7 @@
         balanceChartSpotlightCleanup();
         balanceChartSpotlightCleanup = null;
       }
+      balanceChartClearPins = null;
       const existingTip = document.getElementById('balance-chart-tooltip');
       if (existingTip) {
         existingTip.classList.add('hidden', 'opacity-0', 'pointer-events-none');
@@ -2594,30 +2696,79 @@
           ? `${enabledBills.length} scheduled recurring bills + ${appSettings.includeBaseBurn ? formatCurrency(forecast.variableDailyBurn) + '/day variable spend' : 'fixed bills only'}`
           : `Projected bi-weekly paycheck & ${formatCurrency(forecast.avgDailyBurn)}/day average burn`;
 
-      // Render interactive Paychecks ($) + Category dot filter pills
+      // Render interactive Paychecks ($) + Category spotlight/filter pills
       const categoryColorMap = new Map();
       for (const b of enabledBills) {
         if (!categoryColorMap.has(b.category)) {
           categoryColorMap.set(b.category, b.color || getDefaultColorForCategory(b.category));
         }
       }
+
+      // Prune any pinned categories that are now hidden or no longer present
+      const validVisibleCats = new Set();
+      if (hasPaychecks && !hiddenBillCategories.has('__PAYCHECKS__')) validVisibleCats.add('__PAYCHECKS__');
+      for (const cat of categoryColorMap.keys()) {
+        if (!hiddenBillCategories.has(cat)) validVisibleCats.add(cat);
+      }
+      for (const p of Array.from(pinnedBillCategories)) {
+        if (!validVisibleCats.has(p)) pinnedBillCategories.delete(p);
+      }
+
+      const pinIconSvg = `<svg class="bill-pin-icon w-2.5 h-2.5 shrink-0 opacity-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>`;
+
       const pillsEl = document.getElementById('bill-category-pills');
       const pillParts = [];
       if (hasPaychecks) {
         const payHidden = hiddenBillCategories.has('__PAYCHECKS__');
-        pillParts.push(`
-          <button type="button" data-bill-cat="__PAYCHECKS__" data-bill-color="#10B981" onclick="toggleBillCategoryFilter('__PAYCHECKS__')" title="${payHidden ? 'Click to show paychecks on chart' : 'Hover to spotlight · Click to hide'}" class="bill-category-pill ${payHidden ? 'is-hidden-pill opacity-40 line-through border-slate-300 dark:border-slate-700 text-slate-400' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:border-emerald-400'} inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium">
-            <span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-500 text-white text-[9px] font-bold leading-none">$</span>
-            <span>Paychecks</span>
-          </button>
-        `);
+        const payPinned = pinnedBillCategories.has('__PAYCHECKS__');
+        if (payHidden) {
+          pillParts.push(`
+            <button type="button" onclick="toggleBillCategoryFilter('__PAYCHECKS__')" title="Click to show paychecks on chart" class="bill-category-pill is-hidden-pill opacity-40 hover:opacity-75 line-through border-slate-300 dark:border-slate-700 text-slate-400 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium">
+              <span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-500 text-white text-[9px] font-bold leading-none">$</span>
+              <span>Paychecks</span>
+            </button>
+          `);
+        } else {
+          pillParts.push(`
+            <div data-bill-pill="__PAYCHECKS__" data-bill-color="#10B981" class="bill-category-pill inline-flex items-center rounded-full border font-medium border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:border-emerald-400">
+              <button type="button" data-bill-pin="__PAYCHECKS__" aria-pressed="${payPinned ? 'true' : 'false'}" title="Hover to spotlight · Click to pin" class="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-l-full focus:outline-none">
+                <span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-500 text-white text-[9px] font-bold leading-none">$</span>
+                <span>Paychecks</span>
+                <span class="bill-pin-wrap ${payPinned ? 'inline-flex' : 'hidden'} items-center">${pinIconSvg}</span>
+              </button>
+              <button type="button" onclick="toggleBillCategoryFilter('__PAYCHECKS__')" title="Hide Paychecks from chart" aria-label="Hide Paychecks" class="inline-flex items-center justify-center w-4 h-4 mr-0.5 rounded-full text-[11px] leading-none opacity-50 hover:opacity-100 hover:bg-emerald-500/20 transition-opacity">&times;</button>
+            </div>
+          `);
+        }
       }
       for (const [cat, color] of categoryColorMap.entries()) {
         const isHidden = hiddenBillCategories.has(cat);
+        const isPinned = pinnedBillCategories.has(cat);
+        if (isHidden) {
+          pillParts.push(`
+            <button type="button" onclick="toggleBillCategoryFilter('${escapeHtml(escapeJs(cat))}')" title="Click to show ${escapeHtml(cat)} on chart" class="bill-category-pill is-hidden-pill opacity-40 hover:opacity-75 line-through border-slate-300 dark:border-slate-700 text-slate-400 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(color)}"></span>
+              <span>${escapeHtml(cat)}</span>
+            </button>
+          `);
+        } else {
+          pillParts.push(`
+            <div data-bill-pill="${escapeHtml(cat)}" data-bill-color="${escapeHtml(color)}" class="bill-category-pill inline-flex items-center rounded-full border border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-indigo-400">
+              <button type="button" data-bill-pin="${escapeHtml(cat)}" aria-pressed="${isPinned ? 'true' : 'false'}" title="Hover to spotlight · Click to pin" class="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-l-full focus:outline-none">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(color)}"></span>
+                <span>${escapeHtml(cat)}</span>
+                <span class="bill-pin-wrap ${isPinned ? 'inline-flex' : 'hidden'} items-center">${pinIconSvg}</span>
+              </button>
+              <button type="button" onclick="toggleBillCategoryFilter('${escapeHtml(escapeJs(cat))}')" title="Hide ${escapeHtml(cat)} from chart" aria-label="Hide ${escapeHtml(cat)}" class="inline-flex items-center justify-center w-4 h-4 mr-0.5 rounded-full text-[11px] leading-none opacity-45 hover:opacity-100 hover:bg-black/10 dark:hover:bg-white/15 transition-opacity">&times;</button>
+            </div>
+          `);
+        }
+      }
+      if (pillParts.length) {
+        const pinCount = pinnedBillCategories.size;
         pillParts.push(`
-          <button type="button" data-bill-cat="${escapeHtml(cat)}" data-bill-color="${escapeHtml(color)}" onclick="toggleBillCategoryFilter('${escapeHtml(escapeJs(cat))}')" title="${isHidden ? 'Click to show on chart' : 'Hover to spotlight · Click to hide'}" class="bill-category-pill ${isHidden ? 'is-hidden-pill opacity-40 line-through border-slate-300 dark:border-slate-700 text-slate-400' : 'border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-indigo-400'} inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border">
-            <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(color)}"></span>
-            <span>${escapeHtml(cat)}</span>
+          <button type="button" id="bill-spotlight-clear-btn" class="${pinCount ? '' : 'hidden'} inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-indigo-500/35 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-500 dark:text-indigo-400 font-medium transition-colors" title="Clear pinned spotlights (Esc)">
+            <span>${pinCount > 1 ? `Clear (${pinCount})` : 'Clear'}</span>
           </button>
         `);
       }
@@ -2820,22 +2971,22 @@
         whatIfImpactEl.textContent = 'Drag to simulate cutting daily variable spending';
       }
 
-      // Pill-Hover Spotlight Plugin: dims other markers & promotes hovered category dots with expanded static halo ring
+      // Pill-Hover & Multi-Pin Spotlight Plugin: dims other markers & promotes active category dots with static halo rings
       const billSpotlightPlugin = {
         id: 'billSpotlight',
         beforeDatasetDraw(chart, args) {
-          const cat = chart.$spotlightCat;
+          const popMap = chart.$spotlightPopMap;
           const dimT = chart.$spotlightDimT || 0;
-          const popT = chart.$spotlightPopT || 0;
           chart.$spotlightSaved = false;
-          if (!cat || (dimT <= 0.001 && popT <= 0.001)) return;
+          if (dimT <= 0.001 && (!popMap || popMap.size === 0)) return;
 
           const ds = chart.data.datasets[args.index];
           if (!ds) return;
           const dimEase = 1 - Math.pow(1 - dimT, 3);
+          const catPop = (ds.billCategory && popMap) ? (popMap.get(ds.billCategory) || 0) : 0;
           const c = chart.ctx;
 
-          if (ds.billCategory === cat) {
+          if (catPop > 0.001) {
             // Suppress base draw so the expanded foreground dot + static halo render cleanly on top in afterDatasetsDraw
             c.save();
             c.globalAlpha = 0;
@@ -2857,22 +3008,35 @@
           }
         },
         afterDatasetsDraw(chart) {
-          const cat = chart.$spotlightCat;
-          const popT = chart.$spotlightPopT || 0;
+          const popMap = chart.$spotlightPopMap;
           const dimT = chart.$spotlightDimT || 0;
-          if (!cat || (dimT <= 0.001 && popT <= 0.001)) return;
+          if (!popMap || popMap.size === 0) return;
 
           const area = chart.chartArea;
           if (!area) return;
-          const popEase = 1 - Math.pow(1 - popT, 3);
+          const dimEase = 1 - Math.pow(1 - dimT, 3);
+          const dimmedAlpha = 1 - dimEase * 0.80;
+          const hoveredCat = chart.$spotlightHoveredCat || null;
           const c = chart.ctx;
           const dotBorder = isDark ? '#0B0F19' : '#FFFFFF';
 
-          c.save();
+          // Collect active datasets; draw currently hovered category very last so it surfaces above pinned overlaps
+          const activeList = [];
           chart.data.datasets.forEach((ds, dsIndex) => {
-            if (ds.billCategory !== cat) return;
+            if (!ds.billCategory) return;
+            const catPop = popMap.get(ds.billCategory) || 0;
+            if (catPop <= 0.001) return;
             const meta = chart.getDatasetMeta(dsIndex);
             if (!meta || meta.hidden || !meta.data) return;
+            activeList.push({ ds, meta, catPop, isHovered: ds.billCategory === hoveredCat });
+          });
+          if (!activeList.length) return;
+          activeList.sort((a, b) => Number(a.isHovered) - Number(b.isHovered));
+
+          c.save();
+          for (const { ds, meta, catPop } of activeList) {
+            const popEase = 1 - Math.pow(1 - catPop, 3);
+            const markerAlpha = dimmedAlpha + (1 - dimmedAlpha) * popEase;
 
             for (let i = 0; i < meta.data.length; i++) {
               const val = ds.data[i];
@@ -2884,6 +3048,8 @@
               if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
               if (x < area.left - 4 || x > area.right + 4 || y < area.top - 16 || y > area.bottom + 16) continue;
 
+              c.save();
+              c.globalAlpha = markerAlpha;
               if (ds.isPaycheckMarker) {
                 const baseR = ds.paycheckBadgeRadius || 8.5;
                 const r = baseR + 2.2 * popEase;
@@ -2931,8 +3097,9 @@
                 c.strokeStyle = dotBorder;
                 c.stroke();
               }
+              c.restore();
             }
-          });
+          }
           c.restore();
         }
       };
@@ -3368,46 +3535,78 @@
 
       setupBalanceChartTouchScrub(charts.balance, canvas);
 
-      // Wire pill hover/focus spotlight dimming onto the newly rendered chart
+      // Wire pill hover preview + multi-pin sticky spotlight dimming onto the newly rendered chart
       (function setupPillSpotlight(chart, container) {
         if (!chart || !container) return;
-        let targetCat = null;
+        let hoveredCat = null;
+        let suppressedHoverCat = null;
         let rafId = null;
         let lastTs = 0;
 
-        chart.$spotlightCat = null;
-        chart.$spotlightDimT = 0;
-        chart.$spotlightPopT = 0;
+        const popMap = new Map();
+        for (const cat of pinnedBillCategories) {
+          popMap.set(cat, 1);
+        }
+        chart.$spotlightPopMap = popMap;
+        chart.$spotlightDimT = pinnedBillCategories.size > 0 ? 1 : 0;
+        chart.$spotlightHoveredCat = null;
 
-        const updatePillHighlightStyles = (activeCat) => {
-          const buttons = container.querySelectorAll('button[data-bill-cat]');
-          buttons.forEach(btn => {
-            const cat = btn.dataset.billCat;
-            const col = btn.dataset.billColor || '#6366F1';
-            if (hiddenBillCategories.has(cat)) {
-              btn.style.opacity = '';
-              btn.style.borderColor = '';
-              btn.style.backgroundColor = '';
-              btn.style.boxShadow = '';
-              return;
+        const getActiveSet = () => {
+          const active = new Set();
+          for (const cat of pinnedBillCategories) {
+            if (!hiddenBillCategories.has(cat)) active.add(cat);
+          }
+          if (hoveredCat && !hiddenBillCategories.has(hoveredCat)) {
+            active.add(hoveredCat);
+          }
+          return active;
+        };
+
+        const updatePillHighlightStyles = () => {
+          const activeSet = getActiveSet();
+          const hasAny = activeSet.size > 0;
+          const pinCount = pinnedBillCategories.size;
+
+          const clearBtn = document.getElementById('bill-spotlight-clear-btn');
+          if (clearBtn) {
+            clearBtn.classList.toggle('hidden', pinCount === 0);
+            const labelSpan = clearBtn.querySelector('span');
+            if (labelSpan) labelSpan.textContent = pinCount > 1 ? `Clear (${pinCount})` : 'Clear';
+          }
+
+          container.querySelectorAll('[data-bill-pill]').forEach(pill => {
+            const cat = pill.dataset.billPill;
+            const col = pill.dataset.billColor || '#6366F1';
+            const isPinned = pinnedBillCategories.has(cat);
+            const isActive = activeSet.has(cat);
+            const pinBtn = pill.querySelector('[data-bill-pin]');
+            const pinWrap = pill.querySelector('.bill-pin-wrap');
+
+            if (pinBtn) pinBtn.setAttribute('aria-pressed', isPinned ? 'true' : 'false');
+            if (pinWrap) {
+              pinWrap.classList.toggle('hidden', !isPinned);
+              pinWrap.classList.toggle('inline-flex', isPinned);
             }
-            if (activeCat) {
-              if (cat === activeCat) {
-                btn.style.opacity = '1';
-                btn.style.borderColor = col;
-                btn.style.backgroundColor = colorWithAlpha(col, 0.16);
-                btn.style.boxShadow = `0 0 0 1px ${colorWithAlpha(col, 0.35)}`;
+
+            if (hasAny) {
+              if (isActive) {
+                pill.style.opacity = '1';
+                pill.style.borderColor = col;
+                pill.style.backgroundColor = colorWithAlpha(col, isPinned ? 0.22 : 0.14);
+                pill.style.boxShadow = isPinned
+                  ? `0 0 0 1.5px ${colorWithAlpha(col, 0.55)}`
+                  : `0 0 0 1px ${colorWithAlpha(col, 0.35)}`;
               } else {
-                btn.style.opacity = '0.45';
-                btn.style.borderColor = '';
-                btn.style.backgroundColor = '';
-                btn.style.boxShadow = '';
+                pill.style.opacity = '0.45';
+                pill.style.borderColor = '';
+                pill.style.backgroundColor = '';
+                pill.style.boxShadow = '';
               }
             } else {
-              btn.style.opacity = '';
-              btn.style.borderColor = '';
-              btn.style.backgroundColor = '';
-              btn.style.boxShadow = '';
+              pill.style.opacity = '';
+              pill.style.borderColor = '';
+              pill.style.backgroundColor = '';
+              pill.style.boxShadow = '';
             }
           });
         };
@@ -3418,62 +3617,114 @@
           const dt = lastTs ? Math.min(50, now - lastTs) : 16;
           lastTs = now;
 
-          if (targetCat) {
-            if (chart.$spotlightCat !== targetCat) {
-              chart.$spotlightCat = targetCat;
-              chart.$spotlightPopT = Math.min(chart.$spotlightPopT, 0.28);
-            }
+          const activeSet = getActiveSet();
+          chart.$spotlightHoveredCat = hoveredCat;
+
+          // Smooth global dim level
+          if (activeSet.size > 0) {
             chart.$spotlightDimT = Math.min(1, chart.$spotlightDimT + dt / 150);
-            chart.$spotlightPopT = Math.min(1, chart.$spotlightPopT + dt / 150);
           } else {
             chart.$spotlightDimT = Math.max(0, chart.$spotlightDimT - dt / 135);
-            chart.$spotlightPopT = Math.max(0, chart.$spotlightPopT - dt / 135);
-            if (chart.$spotlightDimT <= 0.001 && chart.$spotlightPopT <= 0.001) {
-              chart.$spotlightDimT = 0;
-              chart.$spotlightPopT = 0;
-              chart.$spotlightCat = null;
+          }
+
+          // Smooth per-category pop levels (so pinned items stay rock-steady while hovering others)
+          let anyChanging = activeSet.size > 0 ? (chart.$spotlightDimT < 1) : (chart.$spotlightDimT > 0);
+          const keys = new Set([...popMap.keys(), ...activeSet]);
+          for (const cat of keys) {
+            const cur = popMap.get(cat) || 0;
+            if (activeSet.has(cat)) {
+              const next = Math.min(1, cur + dt / 150);
+              popMap.set(cat, next);
+              if (next < 1) anyChanging = true;
+            } else {
+              const next = Math.max(0, cur - dt / 135);
+              if (next <= 0.001) {
+                popMap.delete(cat);
+              } else {
+                popMap.set(cat, next);
+                anyChanging = true;
+              }
             }
           }
 
           chart.render();
 
-          const needsMore = targetCat
-            ? (chart.$spotlightDimT < 1 || chart.$spotlightPopT < 1)
-            : (chart.$spotlightDimT > 0 || chart.$spotlightPopT > 0);
-          if (needsMore) {
+          if (anyChanging) {
             rafId = requestAnimationFrame(tick);
           } else {
             lastTs = 0;
           }
         };
 
-        const setSpotlight = (cat) => {
-          const validCat = (cat && !hiddenBillCategories.has(cat)) ? cat : null;
-          if (targetCat === validCat) return;
-          targetCat = validCat;
-          updatePillHighlightStyles(targetCat);
+        const syncSpotlight = () => {
+          updatePillHighlightStyles();
           if (!rafId) {
             lastTs = 0;
             rafId = requestAnimationFrame(tick);
           }
         };
 
+        const clearAllPins = () => {
+          if (pinnedBillCategories.size === 0 && !hoveredCat) return;
+          pinnedBillCategories.clear();
+          hoveredCat = null;
+          suppressedHoverCat = null;
+          syncSpotlight();
+        };
+        balanceChartClearPins = clearAllPins;
+
         const cleanups = [];
-        container.querySelectorAll('button[data-bill-cat]').forEach(btn => {
-          const cat = btn.dataset.billCat;
-          const onEnter = () => setSpotlight(cat);
-          const onLeave = () => { if (targetCat === cat) setSpotlight(null); };
+        container.querySelectorAll('[data-bill-pin]').forEach(btn => {
+          const cat = btn.dataset.billPin;
+          const onEnter = () => {
+            if (suppressedHoverCat === cat) return;
+            if (hoveredCat === cat) return;
+            hoveredCat = cat;
+            syncSpotlight();
+          };
+          const onLeave = () => {
+            if (suppressedHoverCat === cat) suppressedHoverCat = null;
+            if (hoveredCat === cat) {
+              hoveredCat = null;
+              syncSpotlight();
+            }
+          };
+          const onClick = () => {
+            if (pinnedBillCategories.has(cat)) {
+              pinnedBillCategories.delete(cat);
+              suppressedHoverCat = cat;
+              if (hoveredCat === cat) hoveredCat = null;
+            } else {
+              pinnedBillCategories.add(cat);
+              suppressedHoverCat = null;
+            }
+            syncSpotlight();
+          };
           btn.addEventListener('mouseenter', onEnter);
           btn.addEventListener('mouseleave', onLeave);
-          btn.addEventListener('focus', onEnter);
-          btn.addEventListener('blur', onLeave);
+          btn.addEventListener('click', onClick);
           cleanups.push(() => {
             btn.removeEventListener('mouseenter', onEnter);
             btn.removeEventListener('mouseleave', onLeave);
-            btn.removeEventListener('focus', onEnter);
-            btn.removeEventListener('blur', onLeave);
+            btn.removeEventListener('click', onClick);
           });
         });
+
+        const clearBtn = document.getElementById('bill-spotlight-clear-btn');
+        if (clearBtn) {
+          const onClear = () => {
+            clearBtn.blur();
+            clearAllPins();
+          };
+          clearBtn.addEventListener('click', onClear);
+          cleanups.push(() => clearBtn.removeEventListener('click', onClear));
+        }
+
+        // Apply initial pill styles immediately if pins carried over from a horizon/slider re-render
+        if (pinnedBillCategories.size > 0) {
+          updatePillHighlightStyles();
+          chart.render();
+        }
 
         balanceChartSpotlightCleanup = () => {
           if (rafId) {
@@ -3728,7 +3979,7 @@
           const cat = t.category || 'Uncategorized';
           allOutflowTotal += absAmt;
           allMap.set(cat, (allMap.get(cat) || 0) + absAmt);
-          if (!excludedSet.has(cat)) {
+          if (!isCategoryExcludedFromDiscretionary(cat, excludedSet)) {
             discOutflowTotal += absAmt;
             discMap.set(cat, (discMap.get(cat) || 0) + absAmt);
           }
@@ -3864,7 +4115,7 @@
       const allCats = Array.from(new Set(allTransactions.filter(t => t.amount < 0).map(t => t.category).filter(Boolean))).sort();
 
       document.getElementById('disc-cat-checklist').innerHTML = allCats.map(c => {
-        const isDisc = !excluded.has(c);
+        const isDisc = !isCategoryExcludedFromDiscretionary(c, excluded);
         return `
           <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-100/70 dark:bg-slate-850 border border-slate-200/70 dark:border-slate-800 cursor-pointer">
             <input type="checkbox" data-disccat="${escapeHtml(c)}" ${isDisc ? 'checked' : ''} class="rounded accent-amber-500" />
@@ -3880,10 +4131,28 @@
       closeModal('disc-modal');
     }
 
-    function resetDiscretionaryDefaults() {
-      const defaults = new Set(DEFAULT_DISCRETIONARY_EXCLUDED);
+    function excludeRecurringBillsFromDiscretionary() {
+      const billCats = new Set(recurringBills.filter(b => b.enabled).map(b => b.category).filter(Boolean));
+      if (!billCats.size) {
+        showToast('No enabled recurring bills to exclude', 'info');
+        return;
+      }
+      let uncheckedCount = 0;
       document.querySelectorAll('#disc-cat-checklist input[type="checkbox"]').forEach(cb => {
-        cb.checked = !defaults.has(cb.dataset.disccat);
+        if (billCats.has(cb.dataset.disccat) && cb.checked) {
+          cb.checked = false;
+          uncheckedCount++;
+        }
+      });
+      showToast(
+        uncheckedCount > 0 ? `Unchecked ${uncheckedCount} recurring bill ${uncheckedCount === 1 ? 'category' : 'categories'}` : 'All recurring bill categories are already excluded',
+        'info'
+      );
+    }
+
+    function resetDiscretionaryDefaults() {
+      document.querySelectorAll('#disc-cat-checklist input[type="checkbox"]').forEach(cb => {
+        cb.checked = !isDefaultDiscretionaryExcluded(cb.dataset.disccat);
       });
     }
 
@@ -3895,6 +4164,7 @@
         if (!cb.checked) excluded.push(cb.dataset.disccat);
       });
 
+      hasCustomDiscretionaryExcluded = true;
       await saveSetting('discBudgetAmount', budgetAmt);
       await saveSetting('discBudgetPeriod', budgetPeriod);
       await saveSetting('discretionaryExcluded', excluded);
@@ -4675,7 +4945,7 @@
         if (t.amount < 0) {
           const abs = Math.abs(t.amount);
           catTotals[t.category] = (catTotals[t.category] || 0) + abs;
-          if (!excludedDisc.has(t.category)) discTotal += abs;
+          if (!isCategoryExcludedFromDiscretionary(t.category, excludedDisc)) discTotal += abs;
         }
       }
       const topCats = Object.entries(catTotals)
@@ -5141,6 +5411,7 @@ Here is the user's live financial summary: ${buildFinancialContextSummary()}
       document.getElementById('set-buffer-amount').value = appSettings.bufferAmount;
       document.getElementById('set-pay-freq').value = String(appSettings.payFreqDays || 14);
       document.getElementById('set-pay-amount').value = appSettings.payAmountOverride || '';
+      document.getElementById('set-pay-anchor').value = appSettings.payAnchorDate || '';
       document.getElementById('set-forecast-days').value = String(appSettings.forecastDays || 90);
       document.getElementById('set-include-base-burn').checked = !!appSettings.includeBaseBurn;
       document.getElementById('set-api-key').value = appSettings.apiKey || '';
@@ -5159,9 +5430,17 @@ Here is the user's live financial summary: ${buildFinancialContextSummary()}
       toggleCustomModelInput();
 
       const payInfo = detectPaycheckInfo();
+      const noteEl = document.getElementById('set-pay-detected-note');
       if (payInfo.avgPay > 0) {
-        document.getElementById('set-pay-detected-note').textContent =
-          `Auto-detected from CSV: ${formatCurrency(payInfo.avgPay)} (last paid ${formatShortDate(payInfo.lastPayDate)}).`;
+        const nextWeekday = formatDateWithWeekday(payInfo.nextPayDateISO);
+        const anchorNote = appSettings.payAnchorDate
+          ? `Custom anchor active · next projected: ${nextWeekday}.`
+          : `Next projected: ${nextWeekday} (leave Anchor blank to auto-detect).`;
+        noteEl.textContent = `Auto-detected: ${formatCurrency(payInfo.avgPay)} avg across ${payInfo.paychecks.length} paychecks. ${anchorNote}`;
+      } else if (appSettings.payAnchorDate) {
+        noteEl.textContent = `Custom anchor active · next projected: ${formatDateWithWeekday(payInfo.nextPayDateISO)}.`;
+      } else {
+        noteEl.textContent = 'Leave blank to auto-detect from your Paychecks/Salary transactions.';
       }
 
       openModal('settings-modal');
@@ -5186,6 +5465,7 @@ Here is the user's live financial summary: ${buildFinancialContextSummary()}
       await saveSetting('bufferAmount', Math.max(0, parseFloat(document.getElementById('set-buffer-amount').value) || 0));
       await saveSetting('payFreqDays', parseInt(document.getElementById('set-pay-freq').value, 10) || 14);
       await saveSetting('payAmountOverride', document.getElementById('set-pay-amount').value.trim());
+      await saveSetting('payAnchorDate', document.getElementById('set-pay-anchor').value.trim());
       await saveSetting('forecastDays', parseInt(document.getElementById('set-forecast-days').value, 10) || 90);
       await saveSetting('includeBaseBurn', document.getElementById('set-include-base-burn').checked);
       await saveSetting('apiKey', document.getElementById('set-api-key').value.trim());

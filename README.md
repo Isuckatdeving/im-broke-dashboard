@@ -25,7 +25,7 @@ Unlike subscription budgeting apps that require linking your bank credentials th
    * **Safe Incremental Imports:** Every row is deduplicated by `Transaction ID`. You can freely upload older history or newer monthly statements later — FinPulse merges them automatically, recalculates your balance timeline, applies your saved **Auto-Rules**, and preserves your recurring bills and manual edits.
    * Once imported into IndexedDB, you can safely delete the original CSV file from your desktop.
 3. **Configure Your Buffer & Gemini AI (Optional):**
-   * Click **⚙️ Settings & AI Key** to adjust your **Overdraft Safety Buffer** (default **\$200**, adjustable or toggleable on/off), verify your auto-detected paycheck schedule, and paste your **Google Gemini API key**.
+   * Click **⚙️ Settings & AI Key** to adjust your **Overdraft Safety Buffer** (default **\$200**, adjustable or toggleable on/off), verify or lock your paycheck schedule (**Pay Frequency**, **Expected Paycheck**, and optional **Anchor / Next Payday** date), and paste your **Google Gemini API key**.
 4. **Back Up or Transfer Your Data:**
    * Open **⚙️ Settings → IndexedDB Data Management** to download a timestamped JSON backup (`FinPulse-Backup-YYYY-MM-DD.json`) or restore it on another browser or device. You can also export your cleaned/edited data back out via **Export CSV** on the **Transactions** tab.
 
@@ -78,10 +78,10 @@ The **AI Assistant** tab lets you ask plain-English questions about your finance
 - **Color-Coded Bill Dots, `$` Paycheck Icons & Pill-Hover Spotlight:**
   - **Auto-Detected Paychecks (Solid Emerald `$`)** and **Projected Future Deposits (Dashed-Ring Emerald `$`)** appear directly on the balance line with projected deposit amounts from your CSV.
   - **Recurring Bills** (Mortgages, Education, Utilities, Telephone Services, Online Services, etc.) appear as color-coded dots on both past actuals and future forecast dates.
-  - **Hover to Spotlight / Click to Toggle:** Hovering over any `$ Paychecks` or bill category pill smoothly dims all other markers, promotes that category’s dots to the top layer (revealing any same-day overlaps), and highlights them with an expanded static halo ring; click a pill to hide or show its markers.
+  - **Hover to Spotlight, Click to Multi-Pin & `×` to Hide:** Hovering over any `$ Paychecks` or bill category pill smoothly dims all other markers, promotes that category’s dots to the top layer (revealing same-day overlaps), and adds a static halo ring. Click one or more pills (e.g., **Paychecks** + **Mortgages**) to pin their spotlights while scrubbing the chart, hit **Clear** (or `Esc`) to unpin all, or click a pill’s `×` button to hide/show its markers.
 - **All Spending ↔ Discretionary Breakdown & Category Drawer:**
   - Flip the category donut card between **All Spending** and **Discretionary** with independent in-tile date filters (*All*, *7d*, *30d*, specific *Month*, or *Custom* date range).
-  - Set an optional weekly or monthly **Discretionary Budget** progress bar and customize which categories are excluded from discretionary spending via **Customize & Budget**.
+  - Set an optional weekly or monthly **Discretionary Budget** progress bar and customize which categories are excluded from discretionary spending via **Customize & Budget** (with **Exclude Bills** and **Reset Defaults** shortcuts).
   - Click any category slice or legend row to open a **Slide-Over Drawer** (or mobile **Bottom Sheet**) to search, sort by date/amount, edit transactions inline, or jump straight to the filtered Transactions view.
 - **Monthly Income vs. Expenses & Top Merchants:** Compare inflows vs. outflows month over month and track your highest-spend merchants.
 
