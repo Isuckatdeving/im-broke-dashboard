@@ -183,6 +183,22 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    #balance-chart {
+      touch-action: pan-y;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      cursor: crosshair;
+    }
+    #balance-chart-tooltip {
+      transition: opacity 90ms ease-out;
+    }
+    .bill-category-pill {
+      transition: transform 140ms ease, opacity 160ms ease, border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+    }
+    .bill-category-pill:not(.is-hidden-pill):hover {
+      transform: translateY(-1px);
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 h-[100dvh] flex overflow-hidden">
@@ -450,8 +466,14 @@
               </div>
             </div>
 
-            <div class="relative h-80 w-full">
+            <div id="balance-chart-wrap" class="relative h-80 w-full">
               <canvas id="balance-chart"></canvas>
+              <!-- Custom Day Inspector Popup (floats beside crosshair on desktop, docks cleanly outside canvas on mobile) -->
+              <div id="balance-chart-tooltip" class="hidden opacity-0 pointer-events-none absolute z-30 rounded-xl border border-slate-200/90 dark:border-slate-700/90 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-xl shadow-slate-950/20 dark:shadow-black/50 p-3 text-xs text-slate-800 dark:text-slate-100"></div>
+            </div>
+            <div class="sm:hidden mt-1.5 flex items-center justify-center gap-1.5 text-[10px] text-slate-400">
+              <i data-lucide="move-horizontal" class="w-3 h-3 text-indigo-400"></i>
+              <span>Tap or slide across chart to inspect bills &amp; deposits by day</span>
             </div>
 
             <!-- What-If Cut Simulator Bar -->
@@ -461,7 +483,7 @@
                   <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-emerald-400"></i>
                   What-If Cut:
                 </span>
-                <input type="range" id="whatif-slider" min="0" max="50" step="5" value="0" oninput="updateWhatIfCut(this.value)" class="flex-1 accent-emerald-500 cursor-pointer" />
+                <input type="range" id="whatif-slider" min="0" max="75" step="5" value="0" oninput="updateWhatIfCut(this.value)" class="flex-1 accent-emerald-500 cursor-pointer" />
                 <span id="whatif-pct-label" class="font-bold tabular-nums w-9 text-right text-emerald-500">0%</span>
               </label>
               <div id="whatif-impact-text" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1327,6 +1349,9 @@
     const TX_PAGE_SIZE = 35;
     let selectedTxIds = new Set();
     let charts = { balance: null, category: null, monthly: null, paycycle: null };
+    let balanceChartTouchCleanup = null;
+    let balanceChartSpotlightCleanup = null;
+    let balanceChartLastTouchTs = 0;
 
     const CHART_COLORS = [
       '#6366F1', '#10B981', '#F59E0B', '#EC4899', '#06B6D4',
@@ -1380,6 +1405,8 @@
             MODAL_IDS.forEach(id => closeModal(id));
           } else if (catDrawerState.open) {
             closeCategoryDrawer();
+          } else {
+            clearBalanceChartSelection();
           }
         }
       });
@@ -1949,13 +1976,36 @@
     }
 
     function detectPaycheckInfo() {
-      const paychecks = allTransactions.filter(t =>
-        t.amount > 500 &&
-        (t.category.toLowerCase().includes('paycheck') ||
-         t.category.toLowerCase().includes('salary') ||
-         t.description.toLowerCase().includes('paycheck') ||
-         t.description.toLowerCase().includes('payroll'))
-      );
+      const isExcludedDeposit = (hay) =>
+        hay.includes('overdraft') || hay.includes('transfer') || hay.includes('refund') || hay.includes('reimb');
+
+      let paychecks = allTransactions.filter(t => {
+        if (t.amount <= 0) return false;
+        const cat = (t.category || '').toLowerCase();
+        const hay = `${t.description || ''} ${t.extendedDescription || ''} ${t.memo || ''}`.toLowerCase();
+        if (isExcludedDeposit(hay)) return false;
+        if (cat.includes('paycheck') || cat.includes('salary')) return true;
+        return t.amount >= 200 && (hay.includes('paycheck') || hay.includes('payroll') || hay.includes('salary'));
+      });
+
+      // Fallback for banks that categorize paychecks under generic "Deposits"/"Income" with Direct Deposit labels
+      if (paychecks.length === 0) {
+        paychecks = allTransactions.filter(t => {
+          if (t.amount < 200) return false;
+          const hay = `${t.description || ''} ${t.extendedDescription || ''} ${t.memo || ''}`.toLowerCase();
+          if (isExcludedDeposit(hay) || hay.includes('tax')) return false;
+          return (
+            hay.includes('direct dep') ||
+            hay.includes('dir dep') ||
+            hay.includes('wages') ||
+            hay.includes('adp ') ||
+            hay.includes('gusto') ||
+            hay.includes('paychex') ||
+            hay.includes('workday') ||
+            hay.includes('intuit payroll')
+          );
+        });
+      }
 
       let avgPay = 0;
       let lastPayDate = null;
@@ -2043,7 +2093,7 @@
       }
 
       let runningBal = dailyBalances[dailyBalances.length - 1].balance;
-      const cutPct = appSettings.includeBaseBurn ? Math.max(0, Math.min(60, Number(appSettings.whatIfCutPercent) || 0)) : 0;
+      const cutPct = appSettings.includeBaseBurn ? Math.max(0, Math.min(75, Number(appSettings.whatIfCutPercent) || 0)) : 0;
       let whatIfBal = runningBal;
       const points = [];
       const whatIfPoints = [];
@@ -2145,7 +2195,14 @@
       }
 
       const whatIfMonthlySavings = appSettings.includeBaseBurn ? (dailyBurnUsed * (cutPct / 100)) * 30 : 0;
-      return { points, whatIfPoints, whatIfMinProjected, whatIfMonthlySavings, avgDailyBurn, variableDailyBurn, minProjected, minProjectedDate, futureBillEvents, pastBillEvents, futurePaycheckEvents, pastPaycheckEvents };
+      return {
+        points, whatIfPoints, whatIfMinProjected, whatIfMonthlySavings,
+        avgDailyBurn, variableDailyBurn, minProjected, minProjectedDate,
+        futureBillEvents, pastBillEvents, futurePaycheckEvents, pastPaycheckEvents,
+        nextPayDateISO: payInfo.nextPayDateISO,
+        payFreq: payInfo.freq,
+        expectedPay: payInfo.expectedPay
+      };
     }
 
     function computeUpcomingBillsBeforePayday(latestDateISO, nextPayDateISO) {
@@ -2309,20 +2366,29 @@
       renderTopMerchants(filtered);
     }
 
-    function createPaycheckPointCanvas(isFuture, isDark, size = 20) {
-      const dpr = Math.min(window.devicePixelRatio || 2, 2);
-      const canvas = document.createElement('canvas');
-      canvas.width = size * dpr;
-      canvas.height = size * dpr;
-      canvas.style.width = size + 'px';
-      canvas.style.height = size + 'px';
-      const c = canvas.getContext('2d');
-      c.scale(dpr, dpr);
+    function colorWithAlpha(color, alpha) {
+      const a = Math.max(0, Math.min(1, alpha));
+      if (!color || typeof color !== 'string') return `rgba(99, 102, 241, ${a})`;
+      const c = color.trim();
+      if (c.startsWith('#')) {
+        let hex = c.slice(1);
+        if (hex.length === 3) hex = hex.split('').map(ch => ch + ch).join('');
+        if (hex.length >= 6) {
+          const num = parseInt(hex.slice(0, 6), 16);
+          if (!Number.isNaN(num)) {
+            return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${a})`;
+          }
+        }
+      }
+      const rgbMatch = c.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+      if (rgbMatch) {
+        return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${a})`;
+      }
+      return `rgba(99, 102, 241, ${a})`;
+    }
 
-      const cx = size / 2;
-      const cy = size / 2;
-      const r = size / 2 - 2;
-
+    function drawPaycheckBadgeOnCtx(c, cx, cy, r, isFuture, isDark) {
+      c.save();
       c.beginPath();
       c.arc(cx, cy, r, 0, Math.PI * 2);
       if (isFuture) {
@@ -2342,15 +2408,178 @@
       }
 
       c.fillStyle = isFuture ? '#10B981' : '#FFFFFF';
-      c.font = `700 ${Math.round(size * 0.56)}px Inter, system-ui, sans-serif`;
+      c.font = `700 ${Math.round((r + 2) * 1.12)}px Inter, system-ui, sans-serif`;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillText('$', cx, cy + 0.5);
+      c.restore();
+    }
+
+    function createPaycheckPointCanvas(isFuture, isDark, size = 20) {
+      const dpr = Math.min(window.devicePixelRatio || 2, 2);
+      const canvas = document.createElement('canvas');
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+      canvas.style.width = size + 'px';
+      canvas.style.height = size + 'px';
+      const c = canvas.getContext('2d');
+      c.scale(dpr, dpr);
+
+      drawPaycheckBadgeOnCtx(c, size / 2, size / 2, size / 2 - 2, isFuture, isDark);
       return canvas;
     }
 
+    function clearBalanceChartSelection() {
+      const tipEl = document.getElementById('balance-chart-tooltip');
+      if (tipEl) {
+        tipEl.classList.add('hidden', 'opacity-0', 'pointer-events-none');
+        tipEl.classList.remove('pointer-events-auto');
+      }
+      if (charts.balance) {
+        charts.balance.$pinnedIndex = null;
+        charts.balance.setActiveElements([]);
+        if (charts.balance.tooltip && typeof charts.balance.tooltip.setActiveElements === 'function') {
+          charts.balance.tooltip.setActiveElements([], { x: 0, y: 0 });
+        }
+        charts.balance.update('none');
+      }
+    }
+
+    function activateBalanceChartAtClientX(chart, clientX) {
+      if (!chart || !chart.scales || !chart.scales.x || !chart.chartArea) return;
+      const rect = chart.canvas.getBoundingClientRect();
+      const area = chart.chartArea;
+      const relX = Math.max(area.left, Math.min(area.right, clientX - rect.left));
+      const rawIdx = chart.scales.x.getValueForPixel(relX);
+      const total = chart.data.labels.length;
+      if (!total || !Number.isFinite(rawIdx)) return;
+      const idx = Math.max(0, Math.min(total - 1, Math.round(rawIdx)));
+
+      const activeEls = [];
+      chart.data.datasets.forEach((ds, dsIndex) => {
+        const meta = chart.getDatasetMeta(dsIndex);
+        if (meta && !meta.hidden && ds.data[idx] !== null && ds.data[idx] !== undefined) {
+          activeEls.push({ datasetIndex: dsIndex, index: idx });
+        }
+      });
+      if (!activeEls.length) return;
+
+      chart.$pinnedIndex = idx;
+      const xPx = chart.scales.x.getPixelForValue(idx);
+      const firstVal = chart.data.datasets[activeEls[0].datasetIndex].data[idx];
+      const yPx = chart.scales.y ? chart.scales.y.getPixelForValue(firstVal) : area.top;
+
+      chart.setActiveElements(activeEls);
+      if (chart.tooltip && typeof chart.tooltip.setActiveElements === 'function') {
+        chart.tooltip.setActiveElements(activeEls, { x: xPx, y: yPx });
+      }
+      chart.update('none');
+    }
+
+    function setupBalanceChartTouchScrub(chart, canvas) {
+      if (balanceChartTouchCleanup) {
+        balanceChartTouchCleanup();
+        balanceChartTouchCleanup = null;
+      }
+      const wrap = document.getElementById('balance-chart-wrap');
+      let startX = 0;
+      let startY = 0;
+      let gesture = null; // null | 'scrub' | 'scroll'
+
+      const onTouchStart = (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        balanceChartLastTouchTs = Date.now();
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        gesture = null;
+        activateBalanceChartAtClientX(chart, startX);
+      };
+
+      const onTouchMove = (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        balanceChartLastTouchTs = Date.now();
+        const t = e.touches[0];
+        const dx = Math.abs(t.clientX - startX);
+        const dy = Math.abs(t.clientY - startY);
+        if (gesture === null && (dx > 6 || dy > 6)) {
+          gesture = dx >= dy ? 'scrub' : 'scroll';
+          if (gesture === 'scroll') {
+            clearBalanceChartSelection();
+            return;
+          }
+        }
+        if (gesture === 'scrub') {
+          e.preventDefault();
+          activateBalanceChartAtClientX(chart, t.clientX);
+        }
+      };
+
+      const onTouchEnd = () => {
+        gesture = null;
+      };
+
+      const onMouseMove = () => {
+        if (Date.now() - balanceChartLastTouchTs > 600) {
+          chart.$pinnedIndex = null;
+        }
+      };
+
+      const onOutsidePointer = (e) => {
+        if (chart.$pinnedIndex !== null && chart.$pinnedIndex !== undefined && wrap && !wrap.contains(e.target)) {
+          clearBalanceChartSelection();
+        }
+      };
+
+      canvas.addEventListener('touchstart', onTouchStart, { passive: true });
+      canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+      canvas.addEventListener('touchend', onTouchEnd, { passive: true });
+      canvas.addEventListener('touchcancel', onTouchEnd, { passive: true });
+      canvas.addEventListener('mousemove', onMouseMove, { passive: true });
+      document.addEventListener('touchstart', onOutsidePointer, { passive: true });
+      document.addEventListener('mousedown', onOutsidePointer, { passive: true });
+
+      balanceChartTouchCleanup = () => {
+        canvas.removeEventListener('touchstart', onTouchStart);
+        canvas.removeEventListener('touchmove', onTouchMove);
+        canvas.removeEventListener('touchend', onTouchEnd);
+        canvas.removeEventListener('touchcancel', onTouchEnd);
+        canvas.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('touchstart', onOutsidePointer);
+        document.removeEventListener('mousedown', onOutsidePointer);
+      };
+    }
+
+    function drawRoundedRectPath(c, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + radius, y);
+      c.lineTo(x + w - radius, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + radius);
+      c.lineTo(x + w, y + h - radius);
+      c.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+      c.lineTo(x + radius, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - radius);
+      c.lineTo(x, y + radius);
+      c.quadraticCurveTo(x, y, x + radius, y);
+      c.closePath();
+    }
+
     function renderBalanceChart(dailyBalances, forecast) {
-      const ctx = document.getElementById('balance-chart').getContext('2d');
+      const canvas = document.getElementById('balance-chart');
+      const ctx = canvas.getContext('2d');
+      if (balanceChartTouchCleanup) {
+        balanceChartTouchCleanup();
+        balanceChartTouchCleanup = null;
+      }
+      if (balanceChartSpotlightCleanup) {
+        balanceChartSpotlightCleanup();
+        balanceChartSpotlightCleanup = null;
+      }
+      const existingTip = document.getElementById('balance-chart-tooltip');
+      if (existingTip) {
+        existingTip.classList.add('hidden', 'opacity-0', 'pointer-events-none');
+        existingTip.classList.remove('pointer-events-auto');
+      }
       if (charts.balance) charts.balance.destroy();
 
       const horizonDays = Number(appSettings.forecastDays) || 90;
@@ -2377,7 +2606,7 @@
       if (hasPaychecks) {
         const payHidden = hiddenBillCategories.has('__PAYCHECKS__');
         pillParts.push(`
-          <button onclick="toggleBillCategoryFilter('__PAYCHECKS__')" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border transition-all font-medium ${payHidden ? 'opacity-40 line-through border-slate-300 dark:border-slate-700 text-slate-400' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:border-emerald-400'}">
+          <button type="button" data-bill-cat="__PAYCHECKS__" data-bill-color="#10B981" onclick="toggleBillCategoryFilter('__PAYCHECKS__')" title="${payHidden ? 'Click to show paychecks on chart' : 'Hover to spotlight · Click to hide'}" class="bill-category-pill ${payHidden ? 'is-hidden-pill opacity-40 line-through border-slate-300 dark:border-slate-700 text-slate-400' : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:border-emerald-400'} inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium">
             <span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-emerald-500 text-white text-[9px] font-bold leading-none">$</span>
             <span>Paychecks</span>
           </button>
@@ -2386,7 +2615,7 @@
       for (const [cat, color] of categoryColorMap.entries()) {
         const isHidden = hiddenBillCategories.has(cat);
         pillParts.push(`
-          <button onclick="toggleBillCategoryFilter('${escapeHtml(escapeJs(cat))}')" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border transition-all ${isHidden ? 'opacity-40 line-through border-slate-300 dark:border-slate-700 text-slate-400' : 'border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-indigo-400'}">
+          <button type="button" data-bill-cat="${escapeHtml(cat)}" data-bill-color="${escapeHtml(color)}" onclick="toggleBillCategoryFilter('${escapeHtml(escapeJs(cat))}')" title="${isHidden ? 'Click to show on chart' : 'Hover to spotlight · Click to hide'}" class="bill-category-pill ${isHidden ? 'is-hidden-pill opacity-40 line-through border-slate-300 dark:border-slate-700 text-slate-400' : 'border-slate-200 dark:border-slate-700/80 bg-slate-100/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:border-indigo-400'} inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border">
             <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(color)}"></span>
             <span>${escapeHtml(cat)}</span>
           </button>
@@ -2406,6 +2635,7 @@
       const forecastLabels = forecast.points.map(d => d.date);
       const labels = [...actualLabels, ...forecastLabels];
       const labelIndexMap = new Map(labels.map((l, idx) => [l, idx]));
+      const latestHistoryIdx = actualLabels.length - 1;
 
       const actualData = [...shownHistory.map(d => d.balance), ...forecastLabels.map(() => null)];
       const forecastData = [
@@ -2414,17 +2644,28 @@
         ...forecast.points.map(d => d.balance)
       ];
 
-      // Build color-coded dot datasets grouped by category (both past actuals & future scheduled bills)
+      // Build complete per-date event lookups for the Day Inspector popup & vertical crosshair
       const allBillEvents = [...(forecast.pastBillEvents || []), ...(forecast.futureBillEvents || [])];
-      const markerDatasets = [];
-      const eventLookupByDatasetAndIndex = new Map();
+      const allPaycheckEvents = [...(forecast.pastPaycheckEvents || []), ...(forecast.futurePaycheckEvents || [])];
+      const billsByDate = new Map();
+      for (const ev of allBillEvents) {
+        if (!billsByDate.has(ev.date)) billsByDate.set(ev.date, []);
+        billsByDate.get(ev.date).push(ev);
+      }
+      const paychecksByDate = new Map();
+      for (const ev of allPaycheckEvents) {
+        if (!paychecksByDate.has(ev.date)) paychecksByDate.set(ev.date, []);
+        paychecksByDate.get(ev.date).push(ev);
+      }
+      const futurePaychecksSorted = [...(forecast.futurePaycheckEvents || [])].sort((a, b) => a.date.localeCompare(b.date));
 
+      // Build color-coded dot datasets grouped by category (both past actuals & future scheduled bills)
+      const markerDatasets = [];
       for (const [cat, catColor] of categoryColorMap.entries()) {
         if (hiddenBillCategories.has(cat)) continue;
         const dataArr = new Array(labels.length).fill(null);
         const pointRadii = new Array(labels.length).fill(0);
         const pointColors = new Array(labels.length).fill(catColor);
-        const idxEvents = new Map();
 
         for (const ev of allBillEvents) {
           if (ev.bill.category !== cat) continue;
@@ -2433,19 +2674,15 @@
           dataArr[idx] = ev.balance;
           pointRadii[idx] = horizonDays > 180 ? 4.5 : 5.5;
           pointColors[idx] = ev.bill.color || catColor;
-          if (!idxEvents.has(idx)) idxEvents.set(idx, []);
-          idxEvents.get(idx).push(ev);
         }
-
-        const dsIndex = 2 + markerDatasets.length;
-        eventLookupByDatasetAndIndex.set(dsIndex, idxEvents);
 
         markerDatasets.push({
           label: cat,
+          billCategory: cat,
           data: dataArr,
           showLine: false,
           pointRadius: pointRadii,
-          pointHoverRadius: 8,
+          pointHoverRadius: 9,
           pointBackgroundColor: pointColors,
           pointBorderColor: isDark ? '#0B0F19' : '#FFFFFF',
           pointBorderWidth: 1.5,
@@ -2459,34 +2696,35 @@
         const pastPaySprite = createPaycheckPointCanvas(false, isDark, badgeSize);
         const futurePaySprite = createPaycheckPointCanvas(true, isDark, badgeSize);
 
-        const buildPayDataset = (eventsList, labelName, sprite) => {
+        const buildPayDataset = (eventsList, labelName, sprite, isFuturePaycheck) => {
           const dataArr = new Array(labels.length).fill(null);
-          const idxEvents = new Map();
           let count = 0;
           for (const ev of (eventsList || [])) {
             const idx = labelIndexMap.get(ev.date);
             if (idx === undefined) continue;
             dataArr[idx] = ev.balance;
-            if (!idxEvents.has(idx)) idxEvents.set(idx, []);
-            idxEvents.get(idx).push(ev);
             count++;
           }
           if (count === 0) return;
-          const dsIndex = 2 + markerDatasets.length;
-          eventLookupByDatasetAndIndex.set(dsIndex, idxEvents);
           markerDatasets.push({
             label: labelName,
+            billCategory: '__PAYCHECKS__',
             data: dataArr,
             showLine: false,
+            backgroundColor: '#10B981',
+            borderColor: '#10B981',
+            pointBackgroundColor: '#10B981',
             pointStyle: sprite,
             pointRadius: badgeSize / 2,
-            pointHoverRadius: badgeSize / 2 + 2,
+            pointHoverRadius: badgeSize / 2 + 3,
+            paycheckBadgeRadius: badgeSize / 2 - 2,
+            isFuturePaycheck,
             isPaycheckMarker: true
           });
         };
 
-        buildPayDataset(forecast.pastPaycheckEvents, 'Detected Paychecks', pastPaySprite);
-        buildPayDataset(forecast.futurePaycheckEvents, 'Projected Paychecks', futurePaySprite);
+        buildPayDataset(forecast.pastPaycheckEvents, 'Detected Paychecks', pastPaySprite, false);
+        buildPayDataset(forecast.futurePaycheckEvents, 'Projected Paychecks', futurePaySprite, true);
       }
 
       const annotations = {
@@ -2546,7 +2784,7 @@
       grad.addColorStop(0, 'rgba(99, 102, 241, 0.28)');
       grad.addColorStop(1, 'rgba(99, 102, 241, 0.0)');
 
-      // What-If Cut Simulator overlay dataset (appended AFTER markerDatasets so marker indices stay aligned)
+      // What-If Cut Simulator overlay dataset
       const cutPct = Number(appSettings.whatIfCutPercent) || 0;
       const whatIfSlider = document.getElementById('whatif-slider');
       const whatIfPctLabel = document.getElementById('whatif-pct-label');
@@ -2555,10 +2793,11 @@
       if (whatIfPctLabel) whatIfPctLabel.textContent = `${cutPct}%`;
 
       const extraDatasets = [];
+      let whatIfData = null;
       if (!appSettings.includeBaseBurn) {
         if (whatIfImpactEl) whatIfImpactEl.textContent = 'Enable "Daily Variable Spend" in Bills/Settings to simulate cuts';
       } else if (cutPct > 0 && forecast.whatIfPoints && forecast.whatIfPoints.length) {
-        const whatIfData = [
+        whatIfData = [
           ...actualLabels.slice(0, -1).map(() => null),
           shownHistory.length ? shownHistory[shownHistory.length - 1].balance : null,
           ...forecast.whatIfPoints.map(d => d.balance)
@@ -2571,7 +2810,7 @@
           fill: false,
           tension: 0.15,
           pointRadius: 0,
-          pointHoverRadius: 4,
+          pointHoverRadius: 5,
           borderWidth: 2
         });
         if (whatIfImpactEl) {
@@ -2580,6 +2819,487 @@
       } else if (whatIfImpactEl) {
         whatIfImpactEl.textContent = 'Drag to simulate cutting daily variable spending';
       }
+
+      // Pill-Hover Spotlight Plugin: dims other markers & promotes hovered category dots with expanded static halo ring
+      const billSpotlightPlugin = {
+        id: 'billSpotlight',
+        beforeDatasetDraw(chart, args) {
+          const cat = chart.$spotlightCat;
+          const dimT = chart.$spotlightDimT || 0;
+          const popT = chart.$spotlightPopT || 0;
+          chart.$spotlightSaved = false;
+          if (!cat || (dimT <= 0.001 && popT <= 0.001)) return;
+
+          const ds = chart.data.datasets[args.index];
+          if (!ds) return;
+          const dimEase = 1 - Math.pow(1 - dimT, 3);
+          const c = chart.ctx;
+
+          if (ds.billCategory === cat) {
+            // Suppress base draw so the expanded foreground dot + static halo render cleanly on top in afterDatasetsDraw
+            c.save();
+            c.globalAlpha = 0;
+            chart.$spotlightSaved = true;
+          } else if (ds.isBillMarker || ds.isPaycheckMarker) {
+            c.save();
+            c.globalAlpha *= (1 - dimEase * 0.80);
+            chart.$spotlightSaved = true;
+          } else {
+            c.save();
+            c.globalAlpha *= (1 - dimEase * 0.38);
+            chart.$spotlightSaved = true;
+          }
+        },
+        afterDatasetDraw(chart) {
+          if (chart.$spotlightSaved) {
+            chart.ctx.restore();
+            chart.$spotlightSaved = false;
+          }
+        },
+        afterDatasetsDraw(chart) {
+          const cat = chart.$spotlightCat;
+          const popT = chart.$spotlightPopT || 0;
+          const dimT = chart.$spotlightDimT || 0;
+          if (!cat || (dimT <= 0.001 && popT <= 0.001)) return;
+
+          const area = chart.chartArea;
+          if (!area) return;
+          const popEase = 1 - Math.pow(1 - popT, 3);
+          const c = chart.ctx;
+          const dotBorder = isDark ? '#0B0F19' : '#FFFFFF';
+
+          c.save();
+          chart.data.datasets.forEach((ds, dsIndex) => {
+            if (ds.billCategory !== cat) return;
+            const meta = chart.getDatasetMeta(dsIndex);
+            if (!meta || meta.hidden || !meta.data) return;
+
+            for (let i = 0; i < meta.data.length; i++) {
+              const val = ds.data[i];
+              if (val === null || val === undefined) continue;
+              const pt = meta.data[i];
+              if (!pt) continue;
+              const x = pt.x;
+              const y = pt.y;
+              if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+              if (x < area.left - 4 || x > area.right + 4 || y < area.top - 16 || y > area.bottom + 16) continue;
+
+              if (ds.isPaycheckMarker) {
+                const baseR = ds.paycheckBadgeRadius || 8.5;
+                const r = baseR + 2.2 * popEase;
+                const ringR = r + 4.5 * popEase;
+
+                // Soft emerald halo fill + crisp static outer ring
+                c.beginPath();
+                c.arc(x, y, ringR + 2.5 * popEase, 0, Math.PI * 2);
+                c.fillStyle = colorWithAlpha('#10B981', 0.22 * popEase);
+                c.fill();
+
+                c.beginPath();
+                c.arc(x, y, ringR, 0, Math.PI * 2);
+                c.strokeStyle = colorWithAlpha('#10B981', 0.92 * popEase);
+                c.lineWidth = 2;
+                c.stroke();
+
+                drawPaycheckBadgeOnCtx(c, x, y, r, !!ds.isFuturePaycheck, isDark);
+              } else if (ds.isBillMarker) {
+                const baseR = Array.isArray(ds.pointRadius) ? (ds.pointRadius[i] || 5.5) : (ds.pointRadius || 5.5);
+                const r = baseR + 2.5 * popEase;
+                const ringR = r + 5 * popEase;
+                const dotColor = Array.isArray(ds.pointBackgroundColor)
+                  ? (ds.pointBackgroundColor[i] || '#6366F1')
+                  : (ds.pointBackgroundColor || '#6366F1');
+
+                // Soft colored glow fill + crisp static outer ring
+                c.beginPath();
+                c.arc(x, y, ringR + 2.5 * popEase, 0, Math.PI * 2);
+                c.fillStyle = colorWithAlpha(dotColor, 0.22 * popEase);
+                c.fill();
+
+                c.beginPath();
+                c.arc(x, y, ringR, 0, Math.PI * 2);
+                c.strokeStyle = colorWithAlpha(dotColor, 0.92 * popEase);
+                c.lineWidth = 1.75;
+                c.stroke();
+
+                // Expanded foreground bill dot
+                c.beginPath();
+                c.arc(x, y, r, 0, Math.PI * 2);
+                c.fillStyle = dotColor;
+                c.fill();
+                c.lineWidth = 1.5 + 0.5 * popEase;
+                c.strokeStyle = dotBorder;
+                c.stroke();
+              }
+            }
+          });
+          c.restore();
+        }
+      };
+
+      // Vertical Crosshair Line + Active Curve Halo + X-Axis Date Pill Plugin (Mouse & Touch)
+      const balanceCrosshairPlugin = {
+        id: 'balanceCrosshair',
+        _getActiveIndex(chart) {
+          const tipActive = chart.tooltip && typeof chart.tooltip.getActiveElements === 'function'
+            ? chart.tooltip.getActiveElements()
+            : null;
+          if (tipActive && tipActive.length) return tipActive[0].index;
+          const active = typeof chart.getActiveElements === 'function' ? chart.getActiveElements() : null;
+          if (active && active.length) return active[0].index;
+          if (typeof chart.$pinnedIndex === 'number') return chart.$pinnedIndex;
+          return null;
+        },
+        beforeDatasetsDraw(chart) {
+          const idx = this._getActiveIndex(chart);
+          if (idx === null || idx < 0 || idx >= labels.length) return;
+          const xScale = chart.scales.x;
+          const area = chart.chartArea;
+          if (!xScale || !area) return;
+          const x = xScale.getPixelForValue(idx);
+          if (!Number.isFinite(x) || x < area.left - 1 || x > area.right + 1) return;
+
+          const iso = labels[idx];
+          const isPayday = paychecksByDate.has(iso);
+          const balVal = actualData[idx] !== null && actualData[idx] !== undefined ? actualData[idx] : forecastData[idx];
+          const isNeg = balVal !== null && balVal !== undefined && balVal < 0;
+
+          const lineColor = isPayday
+            ? 'rgba(16, 185, 129, 0.92)'
+            : (isNeg ? 'rgba(244, 63, 94, 0.90)' : (isDark ? 'rgba(129, 140, 248, 0.90)' : 'rgba(79, 70, 229, 0.85)'));
+          const bandColor = isPayday
+            ? 'rgba(16, 185, 129, 0.12)'
+            : (isNeg ? 'rgba(244, 63, 94, 0.11)' : (isDark ? 'rgba(129, 140, 248, 0.11)' : 'rgba(79, 70, 229, 0.08)'));
+
+          const c = chart.ctx;
+          c.save();
+          // Soft translucent column highlight
+          c.fillStyle = bandColor;
+          c.fillRect(x - 5, area.top, 10, area.bottom - area.top);
+
+          // Crisp vertical guide line
+          c.beginPath();
+          c.moveTo(x, area.top);
+          c.lineTo(x, area.bottom);
+          c.lineWidth = 1.75;
+          c.strokeStyle = lineColor;
+          c.stroke();
+
+          // Small top cap dot so crosshair top stays visible above fingers on mobile
+          c.beginPath();
+          c.arc(x, area.top + 2.5, 3, 0, Math.PI * 2);
+          c.fillStyle = lineColor;
+          c.fill();
+          c.restore();
+        },
+        afterDatasetsDraw(chart) {
+          const idx = this._getActiveIndex(chart);
+          if (idx === null || idx < 0 || idx >= labels.length) return;
+          const xScale = chart.scales.x;
+          const yScale = chart.scales.y;
+          const area = chart.chartArea;
+          if (!xScale || !yScale || !area) return;
+          const x = xScale.getPixelForValue(idx);
+          if (!Number.isFinite(x) || x < area.left - 1 || x > area.right + 1) return;
+
+          const iso = labels[idx];
+          const isPayday = paychecksByDate.has(iso);
+          const hasVisiblePaySprite = isPayday && !hiddenBillCategories.has('__PAYCHECKS__');
+          const hasVisibleBills = (billsByDate.get(iso) || []).some(ev => !hiddenBillCategories.has(ev.bill.category));
+          const balVal = actualData[idx] !== null && actualData[idx] !== undefined ? actualData[idx] : forecastData[idx];
+          const isNeg = balVal !== null && balVal !== undefined && balVal < 0;
+          const isFuture = idx > latestHistoryIdx;
+
+          const accentSolid = isPayday
+            ? '#10B981'
+            : (isNeg ? '#F43F5E' : (isFuture ? '#A78BFA' : '#6366F1'));
+          const pillBg = isPayday
+            ? '#059669'
+            : (isNeg ? '#E11D48' : '#4F46E5');
+
+          const c = chart.ctx;
+          c.save();
+
+          // Highlight ring / glowing dot on the balance curve
+          if (balVal !== null && balVal !== undefined) {
+            const y = yScale.getPixelForValue(balVal);
+            if (Number.isFinite(y) && y >= area.top - 12 && y <= area.bottom + 12) {
+              if (hasVisiblePaySprite) {
+                // Bright emerald pulse ring around the $ sprite without obscuring it
+                c.beginPath();
+                c.arc(x, y, 13.5, 0, Math.PI * 2);
+                c.fillStyle = 'rgba(16, 185, 129, 0.22)';
+                c.fill();
+                c.lineWidth = 2;
+                c.strokeStyle = '#10B981';
+                c.stroke();
+              } else if (hasVisibleBills) {
+                // Outer halo around expanded bill dot
+                c.beginPath();
+                c.arc(x, y, 12, 0, Math.PI * 2);
+                c.fillStyle = isDark ? 'rgba(129, 140, 248, 0.22)' : 'rgba(79, 70, 229, 0.16)';
+                c.fill();
+                c.lineWidth = 1.75;
+                c.strokeStyle = accentSolid;
+                c.stroke();
+              } else {
+                // Prominent active dot + soft halo on plain curve days
+                c.beginPath();
+                c.arc(x, y, 10, 0, Math.PI * 2);
+                c.fillStyle = isPayday
+                  ? 'rgba(16, 185, 129, 0.25)'
+                  : (isNeg ? 'rgba(244, 63, 94, 0.25)' : 'rgba(99, 102, 241, 0.25)');
+                c.fill();
+
+                c.beginPath();
+                c.arc(x, y, 5, 0, Math.PI * 2);
+                c.fillStyle = accentSolid;
+                c.fill();
+                c.lineWidth = 2;
+                c.strokeStyle = isDark ? '#080C15' : '#FFFFFF';
+                c.stroke();
+              }
+            }
+          }
+
+          // Crisp X-axis Date Pill pinned to the bottom of the vertical line
+          const pillText = formatCompactMonthDay(iso);
+          c.font = '600 10px Inter, system-ui, sans-serif';
+          const textW = c.measureText(pillText).width;
+          const pillW = Math.ceil(textW + 14);
+          const pillH = 18;
+          const pillX = Math.max(area.left, Math.min(area.right - pillW, x - pillW / 2));
+          const pillY = Math.min(chart.height - pillH - 1, area.bottom + 4);
+
+          // Tiny pointer triangle up to the x-axis line
+          const triX = Math.max(pillX + 6, Math.min(pillX + pillW - 6, x));
+          c.beginPath();
+          c.moveTo(triX, area.bottom);
+          c.lineTo(triX - 4, pillY + 1);
+          c.lineTo(triX + 4, pillY + 1);
+          c.closePath();
+          c.fillStyle = pillBg;
+          c.fill();
+
+          drawRoundedRectPath(c, pillX, pillY, pillW, pillH, 6);
+          c.fillStyle = pillBg;
+          c.fill();
+
+          c.fillStyle = '#FFFFFF';
+          c.textAlign = 'center';
+          c.textBaseline = 'middle';
+          c.fillText(pillText, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+
+          c.restore();
+        }
+      };
+
+      // Custom HTML Day Inspector Tooltip (with Bills, Upcoming Paycheck Deposits & Mobile-Safe Docking)
+      const renderExternalBalanceTooltip = ({ chart, tooltip }) => {
+        const tipEl = document.getElementById('balance-chart-tooltip');
+        const wrap = document.getElementById('balance-chart-wrap');
+        if (!tipEl || !wrap) return;
+
+        if (!tooltip || tooltip.opacity === 0 || !tooltip.dataPoints || !tooltip.dataPoints.length) {
+          tipEl.classList.add('hidden', 'opacity-0', 'pointer-events-none');
+          tipEl.classList.remove('pointer-events-auto');
+          return;
+        }
+
+        const idx = tooltip.dataPoints[0].dataIndex;
+        const iso = labels[idx];
+        if (!iso) return;
+
+        const isLatestDay = idx === latestHistoryIdx;
+        const isFutureDay = idx > latestHistoryIdx;
+        const phaseBadge = isLatestDay
+          ? { text: 'Latest', cls: 'bg-sky-500/15 text-sky-600 dark:text-sky-400' }
+          : (isFutureDay
+            ? { text: 'Forecast', cls: 'bg-violet-500/15 text-violet-600 dark:text-violet-400' }
+            : { text: 'Actual', cls: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400' });
+
+        const primaryBal = (actualData[idx] !== null && actualData[idx] !== undefined)
+          ? actualData[idx]
+          : forecastData[idx];
+        const primaryLabel = isLatestDay
+          ? 'Latest Balance'
+          : (isFutureDay ? 'Projected Balance' : 'Actual Balance');
+
+        let balColorCls = 'text-slate-900 dark:text-white';
+        let statusChipHtml = '';
+        if (primaryBal !== null && primaryBal !== undefined) {
+          if (primaryBal < 0) {
+            balColorCls = 'text-rose-500 dark:text-rose-400';
+            statusChipHtml = '<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 dark:text-rose-400">Overdraft</span>';
+          } else if (appSettings.bufferEnabled && primaryBal < appSettings.bufferAmount) {
+            balColorCls = 'text-amber-600 dark:text-amber-400';
+            statusChipHtml = '<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">Low Buffer</span>';
+          }
+        }
+
+        const wrapRect = wrap.getBoundingClientRect();
+        const isCompact = wrapRect.width < 560;
+        const isTouchPinned = chart.$pinnedIndex !== null && chart.$pinnedIndex !== undefined;
+
+        const parts = [];
+
+        // Header row: Weekday Date + Phase Pill (+ close button on mobile/touch)
+        parts.push(`
+          <div class="flex items-center justify-between gap-2 pb-1.5 mb-1.5 border-b border-slate-200/80 dark:border-slate-800">
+            <span class="font-semibold text-[12px] text-slate-900 dark:text-white truncate">${escapeHtml(formatDateWithWeekday(iso))}</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${phaseBadge.cls}">${phaseBadge.text}</span>
+              ${(isCompact || isTouchPinned) ? `<button type="button" onclick="clearBalanceChartSelection()" class="pointer-events-auto w-5 h-5 rounded-md inline-flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 text-sm leading-none" aria-label="Close day details">&times;</button>` : ''}
+            </div>
+          </div>
+        `);
+
+        // Balance row(s)
+        if (primaryBal !== null && primaryBal !== undefined) {
+          parts.push(`
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center">${primaryLabel}${statusChipHtml}</span>
+              <span class="text-[13px] font-bold tabular-nums ${balColorCls}">${formatCurrency(primaryBal)}</span>
+            </div>
+          `);
+        }
+
+        if (whatIfData && isFutureDay && whatIfData[idx] !== null && whatIfData[idx] !== undefined) {
+          parts.push(`
+            <div class="flex items-center justify-between gap-3 mt-1 text-[11px]">
+              <span class="text-emerald-600 dark:text-emerald-400">What-If (-${cutPct}% spend)</span>
+              <span class="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">${formatCurrency(whatIfData[idx])}</span>
+            </div>
+          `);
+        }
+
+        // Paycheck / Upcoming Deposit section (always shown on paydays, even if $ dots are toggled off)
+        const dayPaychecks = paychecksByDate.get(iso) || [];
+        if (dayPaychecks.length > 0) {
+          parts.push(`<div class="mt-2 space-y-1.5">`);
+          for (const ev of dayPaychecks) {
+            const title = ev.isFuture ? 'Upcoming Deposit' : 'Paycheck Deposit';
+            const sub = ev.isFuture
+              ? (appSettings.payAmountOverride ? 'Custom Paycheck Schedule' : 'Projected Paycheck (CSV Avg)')
+              : (ev.name || 'Auto-Detected Paycheck');
+            parts.push(`
+              <div class="flex items-center justify-between gap-2.5 px-2 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="w-4 h-4 rounded-full bg-emerald-500 text-white inline-flex items-center justify-center text-[10px] font-bold shrink-0">$</span>
+                  <div class="min-w-0 leading-tight">
+                    <div class="font-semibold text-[11px] text-emerald-600 dark:text-emerald-400">${title}</div>
+                    <div class="text-[10px] text-slate-500 dark:text-slate-400 truncate">${escapeHtml(sub)}</div>
+                  </div>
+                </div>
+                <span class="font-bold tabular-nums text-[12px] text-emerald-600 dark:text-emerald-400 shrink-0">+${formatCurrency(ev.amount)}</span>
+              </div>
+            `);
+          }
+          parts.push(`</div>`);
+        }
+
+        // Bills coming out / paid on this day
+        const dayBills = billsByDate.get(iso) || [];
+        if (dayBills.length > 0) {
+          parts.push(`<div class="mt-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 space-y-1">`);
+          for (const ev of dayBills) {
+            const dotCol = ev.bill.color || getDefaultColorForCategory(ev.bill.category);
+            parts.push(`
+              <div class="flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background:${escapeHtml(dotCol)}"></span>
+                  <span class="font-medium text-slate-700 dark:text-slate-200 truncate">${escapeHtml(ev.bill.name)}</span>
+                  <span class="text-[9px] px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 shrink-0">${ev.isFuture ? 'Bill Due' : 'Paid'}</span>
+                </div>
+                <span class="font-semibold tabular-nums text-rose-500 dark:text-rose-400 shrink-0">-${formatCurrency(Math.abs(ev.amount))}</span>
+              </div>
+            `);
+          }
+          parts.push(`</div>`);
+        }
+
+        // On future non-paydays, show subtle countdown to the next upcoming deposit (even if past current horizon edge)
+        if (isFutureDay && dayPaychecks.length === 0) {
+          let nextPay = futurePaychecksSorted.find(p => p.date > iso);
+          if (!nextPay && forecast.expectedPay > 0 && forecast.nextPayDateISO && forecast.payFreq > 0) {
+            const dt = parseLocalDate(forecast.nextPayDateISO);
+            const targetDt = parseLocalDate(iso);
+            let guard = 0;
+            while (dt <= targetDt && guard++ < 500) {
+              dt.setDate(dt.getDate() + forecast.payFreq);
+            }
+            nextPay = { date: toLocalISO(dt), amount: Number(forecast.expectedPay.toFixed(2)) };
+          }
+          if (nextPay) {
+            const daysAway = diffDays(iso, nextPay.date);
+            parts.push(`
+              <div class="mt-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                <span class="flex items-center gap-1.5 min-w-0 truncate">
+                  <span class="w-3.5 h-3.5 rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 inline-flex items-center justify-center text-[9px] font-bold shrink-0">$</span>
+                  <span class="truncate">Next deposit ${escapeHtml(formatCompactMonthDay(nextPay.date))} (in ${daysAway}d)</span>
+                </span>
+                <span class="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 shrink-0">+${formatCurrency(nextPay.amount)}</span>
+              </div>
+            `);
+          }
+        }
+
+        tipEl.innerHTML = parts.join('');
+        tipEl.classList.remove('hidden');
+
+        if (isCompact) {
+          // Mobile: dock cleanly outside the canvas (above if visible in scrollport, else below) with zero layout shift
+          tipEl.style.width = '';
+          tipEl.style.minWidth = '';
+          tipEl.style.maxWidth = '';
+          tipEl.style.left = '0px';
+          tipEl.style.right = '0px';
+
+          const tipH = tipEl.offsetHeight;
+          const mainEl = wrap.closest('main');
+          const spaceAbove = mainEl
+            ? (wrapRect.top - mainEl.getBoundingClientRect().top)
+            : wrapRect.top;
+
+          if (spaceAbove >= tipH + 8) {
+            tipEl.style.bottom = 'calc(100% + 8px)';
+            tipEl.style.top = 'auto';
+          } else {
+            tipEl.style.top = 'calc(100% + 8px)';
+            tipEl.style.bottom = 'auto';
+          }
+          tipEl.classList.remove('pointer-events-none');
+          tipEl.classList.add('pointer-events-auto');
+        } else {
+          // Desktop: float cleanly beside the vertical crosshair so it never blocks the active dot or guide line
+          tipEl.style.width = 'max-content';
+          tipEl.style.minWidth = '235px';
+          tipEl.style.maxWidth = '310px';
+          tipEl.style.right = 'auto';
+          tipEl.style.bottom = 'auto';
+
+          const tipW = tipEl.offsetWidth;
+          const tipH = tipEl.offsetHeight;
+          const area = chart.chartArea;
+          const xPx = chart.scales.x.getPixelForValue(idx);
+          const yPx = (primaryBal !== null && primaryBal !== undefined && chart.scales.y)
+            ? chart.scales.y.getPixelForValue(primaryBal)
+            : tooltip.caretY;
+          const midX = (area.left + area.right) / 2;
+
+          let left = xPx > midX ? (xPx - tipW - 14) : (xPx + 14);
+          left = Math.max(4, Math.min(wrapRect.width - tipW - 4, left));
+          let top = yPx - tipH / 2;
+          top = Math.max(4, Math.min(wrapRect.height - tipH - 4, top));
+
+          tipEl.style.left = `${Math.round(left)}px`;
+          tipEl.style.top = `${Math.round(top)}px`;
+          tipEl.classList.add('pointer-events-none');
+          tipEl.classList.remove('pointer-events-auto');
+        }
+
+        tipEl.classList.remove('opacity-0');
+      };
 
       charts.balance = new Chart(ctx, {
         type: 'line',
@@ -2594,7 +3314,7 @@
               fill: true,
               tension: 0.2,
               pointRadius: 0,
-              pointHoverRadius: 4,
+              pointHoverRadius: 6,
               borderWidth: 2
             },
             {
@@ -2605,47 +3325,25 @@
               fill: false,
               tension: 0.15,
               pointRadius: 0,
-              pointHoverRadius: 4,
+              pointHoverRadius: 6,
               borderWidth: 2
             },
             ...markerDatasets,
             ...extraDatasets
           ]
         },
+        plugins: [billSpotlightPlugin, balanceCrosshairPlugin],
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
+          events: ['mousemove', 'mouseout', 'click'],
+          interaction: { mode: 'index', intersect: false, axis: 'x' },
           plugins: {
             legend: { display: false },
             annotation: { annotations },
             tooltip: {
-              callbacks: {
-                title: (items) => formatShortDate(items[0].label),
-                label: (item) => {
-                  if (item.dataset.isPaycheckMarker) {
-                    const evMap = eventLookupByDatasetAndIndex.get(item.datasetIndex);
-                    const evs = evMap ? evMap.get(item.dataIndex) : null;
-                    if (evs && evs.length) {
-                      return evs.map(ev => {
-                        const tag = ev.isFuture ? 'Projected Deposit' : 'Auto-Detected Paycheck';
-                        return `$ [${tag}] ${ev.name}: +${formatCurrency(ev.amount)}`;
-                      });
-                    }
-                  }
-                  if (item.dataset.isBillMarker) {
-                    const evMap = eventLookupByDatasetAndIndex.get(item.datasetIndex);
-                    const evs = evMap ? evMap.get(item.dataIndex) : null;
-                    if (evs && evs.length) {
-                      return evs.map(ev => {
-                        const tag = ev.isFuture ? 'Forecast' : 'Paid';
-                        return `● [${tag}] ${ev.bill.name} (${ev.bill.category}): ${formatCurrency(ev.amount)}`;
-                      });
-                    }
-                  }
-                  return `${item.dataset.label}: ${formatCurrency(item.parsed.y)}`;
-                }
-              }
+              enabled: false,
+              external: renderExternalBalanceTooltip
             }
           },
           scales: {
@@ -2667,10 +3365,128 @@
           }
         }
       });
+
+      setupBalanceChartTouchScrub(charts.balance, canvas);
+
+      // Wire pill hover/focus spotlight dimming onto the newly rendered chart
+      (function setupPillSpotlight(chart, container) {
+        if (!chart || !container) return;
+        let targetCat = null;
+        let rafId = null;
+        let lastTs = 0;
+
+        chart.$spotlightCat = null;
+        chart.$spotlightDimT = 0;
+        chart.$spotlightPopT = 0;
+
+        const updatePillHighlightStyles = (activeCat) => {
+          const buttons = container.querySelectorAll('button[data-bill-cat]');
+          buttons.forEach(btn => {
+            const cat = btn.dataset.billCat;
+            const col = btn.dataset.billColor || '#6366F1';
+            if (hiddenBillCategories.has(cat)) {
+              btn.style.opacity = '';
+              btn.style.borderColor = '';
+              btn.style.backgroundColor = '';
+              btn.style.boxShadow = '';
+              return;
+            }
+            if (activeCat) {
+              if (cat === activeCat) {
+                btn.style.opacity = '1';
+                btn.style.borderColor = col;
+                btn.style.backgroundColor = colorWithAlpha(col, 0.16);
+                btn.style.boxShadow = `0 0 0 1px ${colorWithAlpha(col, 0.35)}`;
+              } else {
+                btn.style.opacity = '0.45';
+                btn.style.borderColor = '';
+                btn.style.backgroundColor = '';
+                btn.style.boxShadow = '';
+              }
+            } else {
+              btn.style.opacity = '';
+              btn.style.borderColor = '';
+              btn.style.backgroundColor = '';
+              btn.style.boxShadow = '';
+            }
+          });
+        };
+
+        const tick = (now) => {
+          rafId = null;
+          if (charts.balance !== chart) return;
+          const dt = lastTs ? Math.min(50, now - lastTs) : 16;
+          lastTs = now;
+
+          if (targetCat) {
+            if (chart.$spotlightCat !== targetCat) {
+              chart.$spotlightCat = targetCat;
+              chart.$spotlightPopT = Math.min(chart.$spotlightPopT, 0.28);
+            }
+            chart.$spotlightDimT = Math.min(1, chart.$spotlightDimT + dt / 150);
+            chart.$spotlightPopT = Math.min(1, chart.$spotlightPopT + dt / 150);
+          } else {
+            chart.$spotlightDimT = Math.max(0, chart.$spotlightDimT - dt / 135);
+            chart.$spotlightPopT = Math.max(0, chart.$spotlightPopT - dt / 135);
+            if (chart.$spotlightDimT <= 0.001 && chart.$spotlightPopT <= 0.001) {
+              chart.$spotlightDimT = 0;
+              chart.$spotlightPopT = 0;
+              chart.$spotlightCat = null;
+            }
+          }
+
+          chart.render();
+
+          const needsMore = targetCat
+            ? (chart.$spotlightDimT < 1 || chart.$spotlightPopT < 1)
+            : (chart.$spotlightDimT > 0 || chart.$spotlightPopT > 0);
+          if (needsMore) {
+            rafId = requestAnimationFrame(tick);
+          } else {
+            lastTs = 0;
+          }
+        };
+
+        const setSpotlight = (cat) => {
+          const validCat = (cat && !hiddenBillCategories.has(cat)) ? cat : null;
+          if (targetCat === validCat) return;
+          targetCat = validCat;
+          updatePillHighlightStyles(targetCat);
+          if (!rafId) {
+            lastTs = 0;
+            rafId = requestAnimationFrame(tick);
+          }
+        };
+
+        const cleanups = [];
+        container.querySelectorAll('button[data-bill-cat]').forEach(btn => {
+          const cat = btn.dataset.billCat;
+          const onEnter = () => setSpotlight(cat);
+          const onLeave = () => { if (targetCat === cat) setSpotlight(null); };
+          btn.addEventListener('mouseenter', onEnter);
+          btn.addEventListener('mouseleave', onLeave);
+          btn.addEventListener('focus', onEnter);
+          btn.addEventListener('blur', onLeave);
+          cleanups.push(() => {
+            btn.removeEventListener('mouseenter', onEnter);
+            btn.removeEventListener('mouseleave', onLeave);
+            btn.removeEventListener('focus', onEnter);
+            btn.removeEventListener('blur', onLeave);
+          });
+        });
+
+        balanceChartSpotlightCleanup = () => {
+          if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+          cleanups.forEach(fn => fn());
+        };
+      })(charts.balance, pillsEl);
     }
 
     async function updateWhatIfCut(val) {
-      const pct = Math.max(0, Math.min(60, parseInt(val, 10) || 0));
+      const pct = Math.max(0, Math.min(75, parseInt(val, 10) || 0));
       await saveSetting('whatIfCutPercent', pct);
       renderOverview();
     }
@@ -3116,6 +3932,7 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: { labels: { color: isDark ? '#94A3B8' : '#475569', boxWidth: 10, font: { size: 11 } } },
             tooltip: { callbacks: { label: (i) => `${i.dataset.label}: ${formatCurrency(i.parsed.y)}` } }
@@ -3273,6 +4090,7 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: { display: false },
             tooltip: { callbacks: { label: i => `Avg Balance: ${formatCurrency(i.parsed.y)}` } }
@@ -4486,6 +5304,22 @@ Here is the user's live financial summary: ${buildFinancialContextSummary()}
       if (!d) return iso;
       const dt = new Date(Number(y), Number(m) - 1, Number(d));
       return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' });
+    }
+
+    function formatCompactMonthDay(iso) {
+      if (!iso) return '—';
+      const [y, m, d] = iso.split('-');
+      if (!d) return iso;
+      const dt = new Date(Number(y), Number(m) - 1, Number(d));
+      return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+
+    function formatDateWithWeekday(iso) {
+      if (!iso) return '—';
+      const [y, m, d] = iso.split('-');
+      if (!d) return iso;
+      const dt = new Date(Number(y), Number(m) - 1, Number(d));
+      return dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: '2-digit' });
     }
 
     function escapeHtml(str) {
