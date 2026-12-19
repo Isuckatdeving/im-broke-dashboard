@@ -105,7 +105,7 @@ The **AI Assistant** tab lets you ask plain-English questions about your finance
 
 ### 🎨 UI & Mobile Experience
 - **Dark Mode Default + Light Mode Toggle:** Refined fintech UI with tabular currency alignment, live-synced mobile status bar `theme-color`, and persistent theme preference.
-- **Mobile & Standalone App Optimized (iPhone & Android):** Automatically switches from a desktop sidebar to a touch-friendly 5-tab mobile bottom navigation bar with live overdraft badges, horizontally swipeable AI quick-prompt pills, top/bottom safe-area viewport insets, dynamic PNG app icons (`180×180`, `192×192`, `512×512`), and an inline Web App Manifest (`display: standalone`) for full-screen Home Screen installation.
+- **Mobile & Standalone App Optimized (iPhone & Android):** Automatically switches from a collapsible, vertically scrollable sidebar (which turns into a slide-over drawer hidden by default on landscape phones and compact tablets for full-width charts) to a touch-friendly 5-tab mobile bottom navigation bar in portrait mode with live overdraft badges, horizontally swipeable AI quick-prompt pills, safe-area viewport insets, dynamic PNG app icons (`180×180`, `192×192`, `512×512`), and an inline Web App Manifest (`display: standalone`) for full-screen Home Screen installation.
 
 ---
 

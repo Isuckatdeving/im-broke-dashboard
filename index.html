@@ -199,26 +199,65 @@
     .bill-category-pill:not(.is-hidden-pill):hover {
       transform: translateY(-1px);
     }
+    /* Collapsible & Scrollable Sidebar (inline on desktop, overlay drawer on compact/landscape screens) */
+    #sidebar {
+      width: calc(16rem + env(safe-area-inset-left, 0px));
+      padding-left: env(safe-area-inset-left, 0px);
+      transition: transform 200ms ease-out;
+    }
+    #sidebar-scroll-body {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+    }
+    #sidebar.sidebar-inline-hidden {
+      display: none !important;
+    }
+    #sidebar.sidebar-overlay {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      height: auto;
+      z-index: 40;
+      display: flex !important;
+      transform: translateX(-100%);
+      pointer-events: none;
+      box-shadow: none;
+    }
+    #sidebar.sidebar-overlay.is-open {
+      transform: translateX(0);
+      pointer-events: auto;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+    }
   </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 h-[100dvh] flex overflow-hidden">
 
-  <!-- SIDEBAR (Desktop) -->
-  <aside id="sidebar" class="hidden md:flex w-64 shrink-0 bg-white dark:bg-slate-925 border-r border-slate-200 dark:border-slate-800/80 flex-col justify-between h-[100dvh] z-20 transition-all">
-    <div>
-      <!-- Brand -->
-      <div class="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800/80">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+  <!-- SIDEBAR BACKDROP (Overlay mode on landscape phone / tablet) -->
+  <div id="sidebar-backdrop" onclick="closeSidebarOverlay()" class="hidden fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[35]"></div>
+
+  <!-- SIDEBAR (Collapsible Desktop & Scrollable Landscape Overlay Drawer) -->
+  <aside id="sidebar" class="hidden md:flex shrink-0 bg-white dark:bg-slate-925 border-r border-slate-200 dark:border-slate-800/80 flex-col h-[100dvh] z-20">
+    <!-- Brand Header (Pinned at top of sidebar) -->
+    <div class="min-h-14 md:min-h-16 px-4 py-2 flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/80 shrink-0 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shrink-0 shadow-lg shadow-indigo-500/20">
           <i data-lucide="activity" class="w-5 h-5 text-white"></i>
         </div>
-        <div>
-          <div class="font-bold text-base tracking-tight leading-none">FinPulse</div>
-          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Cashflow & Overdraft Guard</div>
+        <div class="min-w-0">
+          <div class="font-bold text-base tracking-tight leading-none truncate">FinPulse</div>
+          <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">Cashflow & Overdraft Guard</div>
         </div>
       </div>
+      <button type="button" onclick="toggleSidebar()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors shrink-0" title="Hide side menu" aria-label="Hide side menu">
+        <i data-lucide="panel-left-close" class="w-4 h-4"></i>
+      </button>
+    </div>
 
+    <!-- Scrollable Nav + Footer Body (scrolls smoothly on short / landscape screens) -->
+    <div id="sidebar-scroll-body" class="flex-1 min-h-0 overflow-y-auto flex flex-col justify-between">
       <!-- Nav Links -->
-      <nav class="p-3 space-y-1">
+      <nav class="p-3 space-y-1 shrink-0">
         <button onclick="switchTab('overview')" data-tab="overview" class="nav-item active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
           <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
           <span>Overview</span>
@@ -245,33 +284,33 @@
           <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-400">Gemini</span>
         </button>
       </nav>
-    </div>
 
-    <!-- Sidebar Footer: Buffer Quick Status + Settings -->
-    <div class="p-3 space-y-2 border-t border-slate-200 dark:border-slate-800/80">
-      <div id="sidebar-buffer-card" class="p-3 rounded-xl bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-800">
-        <div class="flex items-center justify-between text-xs mb-1.5">
-          <span class="text-slate-500 dark:text-slate-400 font-medium">Safety Buffer</span>
-          <button onclick="openSettingsModal()" class="text-indigo-500 hover:text-indigo-400 font-medium">Edit</button>
+      <!-- Sidebar Footer: Buffer Quick Status + Settings -->
+      <div class="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2 border-t border-slate-200 dark:border-slate-800/80 shrink-0">
+        <div id="sidebar-buffer-card" class="p-3 rounded-xl bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-800">
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="text-slate-500 dark:text-slate-400 font-medium">Safety Buffer</span>
+            <button onclick="openSettingsModal()" class="text-indigo-500 hover:text-indigo-400 font-medium">Edit</button>
+          </div>
+          <div class="flex items-baseline justify-between">
+            <span id="sidebar-buffer-value" class="text-sm font-bold tabular-nums">$200.00</span>
+            <span id="sidebar-buffer-status" class="text-[11px] font-medium text-emerald-500">Active</span>
+          </div>
         </div>
-        <div class="flex items-baseline justify-between">
-          <span id="sidebar-buffer-value" class="text-sm font-bold tabular-nums">$200.00</span>
-          <span id="sidebar-buffer-status" class="text-[11px] font-medium text-emerald-500">Active</span>
-        </div>
+
+        <button onclick="openSettingsModal()" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+          <span>Settings & AI Key</span>
+        </button>
+
+        <a href="https://github.com/Isuckatdeving/im-broke-dashboard" target="_blank" rel="noopener noreferrer" class="w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-800 dark:hover:text-slate-200 transition-colors">
+          <span class="flex items-center gap-3">
+            <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
+            <span>GitHub Repo</span>
+          </span>
+          <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-60"></i>
+        </a>
       </div>
-
-      <button onclick="openSettingsModal()" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
-        <i data-lucide="settings" class="w-4 h-4"></i>
-        <span>Settings & AI Key</span>
-      </button>
-
-      <a href="https://github.com/Isuckatdeving/im-broke-dashboard" target="_blank" rel="noopener noreferrer" class="w-full flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-800 dark:hover:text-slate-200 transition-colors">
-        <span class="flex items-center gap-3">
-          <svg class="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
-          <span>GitHub Repo</span>
-        </span>
-        <i data-lucide="external-link" class="w-3.5 h-3.5 opacity-60"></i>
-      </a>
     </div>
   </aside>
 
@@ -279,8 +318,11 @@
   <div class="flex-1 flex flex-col h-[100dvh] min-w-0 overflow-hidden">
 
     <!-- TOP BAR -->
-    <header class="min-h-14 md:min-h-16 pt-[env(safe-area-inset-top)] shrink-0 bg-white/85 dark:bg-slate-925/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 px-3.5 sm:px-6 flex items-center justify-between gap-2 z-10">
-      <div class="flex items-center gap-2.5 sm:gap-4 min-w-0">
+    <header class="min-h-14 md:min-h-16 pt-[env(safe-area-inset-top)] pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] shrink-0 bg-white/85 dark:bg-slate-925/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-2 z-10">
+      <div class="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+        <button id="sidebar-toggle-btn" type="button" onclick="toggleSidebar()" class="hidden md:inline-flex items-center justify-center p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0" title="Toggle side menu" aria-label="Toggle side menu" aria-controls="sidebar" aria-expanded="true">
+          <i data-lucide="panel-left" class="w-4 h-4"></i>
+        </button>
         <div class="md:hidden w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center shrink-0 shadow shadow-indigo-500/20">
           <i data-lucide="activity" class="w-4 h-4 text-white"></i>
         </div>
@@ -329,7 +371,7 @@
     </header>
 
     <!-- SCROLLABLE VIEWPORT -->
-    <main class="flex-1 overflow-y-auto p-3.5 sm:p-6 pb-24 md:pb-6">
+    <main class="flex-1 overflow-y-auto py-3.5 sm:py-6 pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] pb-24 md:pb-6">
 
       <!-- EMPTY STATE (shown when IndexedDB has 0 transactions) -->
       <div id="empty-state" class="hidden max-w-xl mx-auto mt-16 text-center">
@@ -1380,6 +1422,8 @@
     let balanceChartSpotlightCleanup = null;
     let balanceChartClearPins = null;
     let balanceChartLastTouchTs = 0;
+    let desktopSidebarCollapsed = false;
+    let overlaySidebarOpen = false;
 
     const CHART_COLORS = [
       '#6366F1', '#10B981', '#F59E0B', '#EC4899', '#06B6D4',
@@ -1392,6 +1436,7 @@
     window.addEventListener('DOMContentLoaded', async () => {
       lucide.createIcons();
       setupModalDismissHandlers();
+      setupSidebarResponsiveHandlers();
       await loadSettings();
       applyTheme(appSettings.theme);
       setupDragAndDrop();
@@ -1400,6 +1445,87 @@
       await renderChatHistory();
       updateUndoButtonVisibility();
     });
+
+    function isOverlaySidebarViewport() {
+      // Landscape phones (height <= 540px) & compact tablets (< 1024px) at >= 768px use slide-over drawer mode
+      return window.innerWidth >= 768 && (window.innerWidth < 1024 || window.innerHeight <= 540);
+    }
+
+    function syncSidebarLayout(triggerChartResize = false) {
+      const sidebar = document.getElementById('sidebar');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      const toggleBtn = document.getElementById('sidebar-toggle-btn');
+      if (!sidebar) return;
+
+      const w = window.innerWidth;
+      let isVisible = false;
+
+      if (w < 768) {
+        // Portrait phone uses bottom navigation bar
+        overlaySidebarOpen = false;
+        sidebar.classList.remove('sidebar-overlay', 'is-open', 'sidebar-inline-hidden');
+        if (backdrop) backdrop.classList.add('hidden');
+      } else if (isOverlaySidebarViewport()) {
+        // Landscape phone / compact tablet: slide-over overlay drawer (collapsed by default for full-width charts)
+        sidebar.classList.remove('sidebar-inline-hidden');
+        sidebar.classList.add('sidebar-overlay');
+        sidebar.classList.toggle('is-open', overlaySidebarOpen);
+        if (backdrop) backdrop.classList.toggle('hidden', !overlaySidebarOpen);
+        isVisible = overlaySidebarOpen;
+      } else {
+        // Desktop: inline push sidebar (user-collapsible)
+        overlaySidebarOpen = false;
+        sidebar.classList.remove('sidebar-overlay', 'is-open');
+        if (backdrop) backdrop.classList.add('hidden');
+        sidebar.classList.toggle('sidebar-inline-hidden', desktopSidebarCollapsed);
+        isVisible = !desktopSidebarCollapsed;
+      }
+
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', isVisible ? 'true' : 'false');
+        toggleBtn.title = isVisible ? 'Hide side menu' : 'Show side menu';
+      }
+
+      if (triggerChartResize) {
+        requestAnimationFrame(() => {
+          Object.values(charts).forEach(c => {
+            if (c && typeof c.resize === 'function') c.resize();
+          });
+        });
+      }
+    }
+
+    function toggleSidebar() {
+      if (window.innerWidth < 768) return;
+      if (isOverlaySidebarViewport()) {
+        overlaySidebarOpen = !overlaySidebarOpen;
+        syncSidebarLayout(false);
+      } else {
+        desktopSidebarCollapsed = !desktopSidebarCollapsed;
+        syncSidebarLayout(true);
+      }
+    }
+
+    function closeSidebarOverlay() {
+      if (!overlaySidebarOpen) return;
+      overlaySidebarOpen = false;
+      syncSidebarLayout(false);
+    }
+
+    function setupSidebarResponsiveHandlers() {
+      let lastOverlayMode = isOverlaySidebarViewport();
+      const onViewportChange = () => {
+        const nowOverlay = isOverlaySidebarViewport();
+        if (nowOverlay !== lastOverlayMode) {
+          overlaySidebarOpen = false;
+          lastOverlayMode = nowOverlay;
+        }
+        syncSidebarLayout(false);
+      };
+      window.addEventListener('resize', onViewportChange);
+      window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 120));
+      syncSidebarLayout(false);
+    }
 
     function openModal(id) {
       const el = document.getElementById(id);
@@ -1433,6 +1559,8 @@
             MODAL_IDS.forEach(id => closeModal(id));
           } else if (catDrawerState.open) {
             closeCategoryDrawer();
+          } else if (overlaySidebarOpen) {
+            closeSidebarOverlay();
           } else {
             if (pinnedBillCategories.size > 0 && typeof balanceChartClearPins === 'function') {
               balanceChartClearPins();
@@ -1949,6 +2077,7 @@
     // 4. NAVIGATION
     // =========================================================================
     function switchTab(tab) {
+      closeSidebarOverlay();
       currentTab = tab;
       const titles = {
         overview: 'Overview',
@@ -5407,6 +5536,7 @@ Here is the user's live financial summary: ${buildFinancialContextSummary()}
     // 10. SETTINGS MODAL & BACKUP / EXPORT
     // =========================================================================
     function openSettingsModal() {
+      closeSidebarOverlay();
       document.getElementById('set-buffer-enabled').checked = appSettings.bufferEnabled;
       document.getElementById('set-buffer-amount').value = appSettings.bufferAmount;
       document.getElementById('set-pay-freq').value = String(appSettings.payFreqDays || 14);
